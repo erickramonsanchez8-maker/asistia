@@ -54,6 +54,15 @@ CREATE TABLE IF NOT EXISTS attendance_events (
   created_by TEXT NOT NULL REFERENCES users(id), previous_hash TEXT, event_hash TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_company_employee_time ON attendance_events(company_id, employee_id, occurred_at);
+CREATE TRIGGER IF NOT EXISTS attendance_events_no_update
+BEFORE UPDATE ON attendance_events
+BEGIN SELECT RAISE(ABORT, 'Los registros de asistencia son inmutables.'); END;
+CREATE TRIGGER IF NOT EXISTS attendance_events_no_delete
+BEFORE DELETE ON attendance_events
+BEGIN SELECT RAISE(ABORT, 'Los registros de asistencia son inmutables.'); END;
+CREATE TRIGGER IF NOT EXISTS attendance_adjustments_no_insert
+BEFORE INSERT ON attendance_adjustments
+BEGIN SELECT RAISE(ABORT, 'Las correcciones de asistencia están deshabilitadas. Agrega una aclaración.'); END;
 CREATE TABLE IF NOT EXISTS correction_requests (
   id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id),
   event_id TEXT NOT NULL REFERENCES attendance_events(id), requested_by TEXT NOT NULL REFERENCES users(id),
@@ -618,6 +627,13 @@ app.get('/api/attendance/events', authenticate, (req,res,next) => {
     const total=db.prepare(`SELECT COUNT(*) AS total FROM attendance_events e LEFT JOIN attendance_adjustments a ON a.id=(SELECT aa.id FROM attendance_adjustments aa WHERE aa.original_event_id=e.id ORDER BY aa.rowid DESC LIMIT 1) WHERE e.company_id=? AND COALESCE(a.adjusted_time,e.occurred_at)>=? AND COALESCE(a.adjusted_time,e.occurred_at)<=? AND (? IS NULL OR e.employee_id=?)`).get(req.user.companyId,from.toISOString(),to.toISOString(),req.user.role === 'worker' ? (req.user.employeeId || '__no_employee__') : null,req.user.role === 'worker' ? (req.user.employeeId || '__no_employee__') : null).total;
     res.json({events:rows,from:from.toISOString(),to:to.toISOString(),pagination:{limit,offset,total,hasMore:offset+rows.length<total}});
   } catch(e) { next(e); }
+});
+// Política ASISTIA: la asistencia no se corrige ni se sobrescribe. Las aclaraciones se agregan como eventos independientes.
+app.use('/api/attendance/corrections', (req,res,next) => {
+  if (req.method === 'POST') return res.status(410).json({
+    error: 'Las correcciones de asistencia están deshabilitadas. Conserva el registro original y agrega una aclaración.'
+  });
+  next();
 });
 app.post('/api/attendance/corrections', authenticate, (req,res,next) => {
   try {
