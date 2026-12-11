@@ -60,9 +60,6 @@ BEGIN SELECT RAISE(ABORT, 'Los registros de asistencia son inmutables.'); END;
 CREATE TRIGGER IF NOT EXISTS attendance_events_no_delete
 BEFORE DELETE ON attendance_events
 BEGIN SELECT RAISE(ABORT, 'Los registros de asistencia son inmutables.'); END;
-CREATE TRIGGER IF NOT EXISTS attendance_adjustments_no_insert
-BEFORE INSERT ON attendance_adjustments
-BEGIN SELECT RAISE(ABORT, 'Las correcciones de asistencia están deshabilitadas. Agrega una aclaración.'); END;
 CREATE TABLE IF NOT EXISTS correction_requests (
   id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id),
   event_id TEXT NOT NULL REFERENCES attendance_events(id), requested_by TEXT NOT NULL REFERENCES users(id),
@@ -82,6 +79,9 @@ CREATE TABLE IF NOT EXISTS attendance_adjustments (
 );
 CREATE INDEX IF NOT EXISTS idx_adjustments_company_employee_time
   ON attendance_adjustments(company_id, employee_id, adjusted_time);
+CREATE TRIGGER IF NOT EXISTS attendance_adjustments_no_insert
+BEFORE INSERT ON attendance_adjustments
+BEGIN SELECT RAISE(ABORT, 'Las correcciones de asistencia están deshabilitadas. Agrega una aclaración.'); END;
 CREATE TABLE IF NOT EXISTS agreements (
   id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id),
   employee_id TEXT NOT NULL REFERENCES employees(id), version TEXT NOT NULL,
