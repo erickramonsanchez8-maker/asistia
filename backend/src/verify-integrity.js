@@ -29,6 +29,19 @@ try {
     expectedAdjustmentPrev.set(row.company_id,row.adjustment_hash);
   }
 
+  const hasClarifications = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='attendance_clarifications'").get();
+  if (hasClarifications) {
+    const expectedClarificationPrev=new Map();
+    for (const row of db.prepare('SELECT rowid,* FROM attendance_clarifications ORDER BY rowid').iterate()) {
+      const prev=expectedClarificationPrev.get(row.company_id) || null;
+      if ((row.previous_hash || null)!==prev) fail('attendance_clarifications',row.id,'previous_hash no coincide con la aclaración anterior.');
+      const payload={id:row.id,companyId:row.company_id,eventId:row.event_id,employeeId:row.employee_id,createdBy:row.created_by,note:row.note,createdAt:row.created_at,previousHash:row.previous_hash || null};
+      const hash=createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+      if (hash!==row.entry_hash) fail('attendance_clarifications',row.id,'entry_hash no coincide con el contenido almacenado.');
+      expectedClarificationPrev.set(row.company_id,row.entry_hash);
+    }
+  }
+
   const expectedAuditPrev=new Map();
   for (const row of db.prepare('SELECT rowid,* FROM audit_log ORDER BY rowid').iterate()) {
     const prev=expectedAuditPrev.get(row.company_id) || null;
@@ -46,7 +59,7 @@ try {
     console.error(`Verificación terminada: ${errors} problema(s) detectado(s).`);
     process.exitCode=1;
   } else {
-    console.log('Integridad comprobada: cadenas de eventos y auditoría consistentes.');
+    console.log('Integridad comprobada: cadenas de eventos, aclaraciones y auditoría consistentes.');
   }
 } finally {
   db.close();
