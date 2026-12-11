@@ -192,6 +192,7 @@ export function registerMobileRoutes(app, dependencies) {
 
   app.get('/api/mobile/me', authenticate, requireWorker, (req, res, next) => {
     try {
+      requireSecureOrigin(req);
       const context = getWorkerContext(req);
       requireLan(req, context);
       res.json({
@@ -208,6 +209,7 @@ export function registerMobileRoutes(app, dependencies) {
 
   app.get('/api/mobile/status', authenticate, requireWorker, (req, res, next) => {
     try {
+      requireSecureOrigin(req);
       const context = getWorkerContext(req);
       requireLan(req, context);
       const last = getLastEvent(req.user.companyId, context.employee.id);
@@ -276,6 +278,7 @@ export function registerMobileRoutes(app, dependencies) {
 
   app.get('/api/mobile/history', authenticate, requireWorker, (req, res, next) => {
     try {
+      requireSecureOrigin(req);
       const context = getWorkerContext(req);
       requireLan(req, context);
       const events = db.prepare(
