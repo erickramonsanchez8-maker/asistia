@@ -137,6 +137,11 @@ test('eventos de asistencia respetan la secuencia entrada/salida y conservan el 
   const events=await request('/api/attendance/events',{token:adminToken});
   assert.equal(events.data.events.length,2);
   assert.ok(events.data.events.every(e=>e.eventHash && e.receivedAt));
+  const direct=new Database(join(tempDir,'test.sqlite'));
+  try {
+    assert.throws(() => direct.prepare('UPDATE attendance_events SET occurred_at=? WHERE id=?').run(new Date().toISOString(),entry.data.event.id));
+    assert.throws(() => direct.prepare('DELETE FROM attendance_events WHERE id=?').run(entry.data.event.id));
+  } finally { direct.close(); }
 });
 
 test('administrador puede crear cuenta de trabajador vinculada a empleado',async()=>{
