@@ -1,7 +1,7 @@
 import express from 'express';
 import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { z } from 'zod';
 
 const publicDir = fileURLToPath(new URL('./public/', import.meta.url));
@@ -86,7 +86,15 @@ export function registerMobileRoutes(app, dependencies) {
     'site_id TEXT NOT NULL REFERENCES mobile_sites(id), client_request_id TEXT NOT NULL,' +
     'accuracy_m REAL NOT NULL, distance_m REAL NOT NULL, accepted_at TEXT NOT NULL,' +
     'UNIQUE(company_id, client_request_id));' +
-    'CREATE INDEX IF NOT EXISTS idx_mobile_evidence_company_time ON mobile_attendance_evidence(company_id, accepted_at);'
+    'CREATE INDEX IF NOT EXISTS idx_mobile_evidence_company_time ON mobile_attendance_evidence(company_id, accepted_at);' +
+    'CREATE TABLE IF NOT EXISTS attendance_clarifications (' +
+    'id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id), event_id TEXT NOT NULL REFERENCES attendance_events(id),' +
+    'employee_id TEXT NOT NULL REFERENCES employees(id), created_by TEXT NOT NULL REFERENCES users(id),' +
+    'note TEXT NOT NULL CHECK(length(note) BETWEEN 3 AND 1000), created_at TEXT NOT NULL,' +
+    'previous_hash TEXT, entry_hash TEXT NOT NULL);' +
+    'CREATE INDEX IF NOT EXISTS idx_attendance_clarifications_event ON attendance_clarifications(company_id,event_id,created_at);' +
+    'CREATE TRIGGER IF NOT EXISTS attendance_clarifications_no_update BEFORE UPDATE ON attendance_clarifications BEGIN SELECT RAISE(ABORT, \'Las aclaraciones son inmutables.\'); END;' +
+    'CREATE TRIGGER IF NOT EXISTS attendance_clarifications_no_delete BEFORE DELETE ON attendance_clarifications BEGIN SELECT RAISE(ABORT, \'Las aclaraciones son inmutables.\'); END;'
   );
 
   app.use('/mobile', express.static(publicDir, {
@@ -137,9 +145,9 @@ export function registerMobileRoutes(app, dependencies) {
   function getLastEvent(companyId, employeeId) {
     return db.prepare(
       'SELECT e.id,e.event_type,e.occurred_at,' +
-      'COALESCE((SELECT aa.adjusted_time FROM attendance_adjustments aa WHERE aa.original_event_id=e.id ORDER BY aa.rowid DESC LIMIT 1),e.occurred_at) AS effective_time ' +
+      'e.occurred_at AS effective_time ' +
       'FROM attendance_events e WHERE e.company_id=? AND e.employee_id=? ' +
-      'ORDER BY effective_time DESC,e.rowid DESC LIMIT 1'
+      'ORDER BY e.occurred_at DESC,e.rowid DESC LIMIT 1'
     ).get(companyId, employeeId) || null;
   }
 
@@ -261,6 +269,59 @@ export function registerMobileRoutes(app, dependencies) {
     } catch (error) { next(error); }
   });
 
+  const clarificationSchema = z.object({
+    eventId: z.string().uuid(),
+    note: z.string().trim().min(3).max(1000)
+  });
+
+  app.get('/api/mobile/history', authenticate, requireWorker, (req, res, next) => {
+    try {
+      const context = getWorkerContext(req);
+      requireLan(req, context);
+      const events = db.prepare(
+        'SELECT id,event_type AS eventType,occurred_at AS occurredAt,source,event_hash AS eventHash ' +
+        'FROM attendance_events WHERE company_id=? AND employee_id=? ORDER BY occurred_at DESC,rowid DESC LIMIT 20'
+      ).all(req.user.companyId, context.employee.id);
+      const getNotes = db.prepare(
+        'SELECT c.id,c.note,c.created_at AS createdAt,u.name AS author,c.entry_hash AS entryHash ' +
+        'FROM attendance_clarifications c JOIN users u ON u.id=c.created_by ' +
+        'WHERE c.company_id=? AND c.event_id=? ORDER BY c.created_at,c.rowid'
+      );
+      res.json({ events: events.map(event => ({ ...event, clarifications: getNotes.all(req.user.companyId, event.id) })) });
+    } catch (error) { next(error); }
+  });
+
+  app.post('/api/mobile/clarifications', authenticate, requireWorker, (req, res, next) => {
+    try {
+      requireSecureOrigin(req);
+      const input = clarificationSchema.parse(req.body);
+      const context = getWorkerContext(req);
+      requireLan(req, context);
+      const event = db.prepare(
+        'SELECT id,event_type,occurred_at FROM attendance_events WHERE id=? AND company_id=? AND employee_id=?'
+      ).get(input.eventId, req.user.companyId, context.employee.id);
+      if (!event) throw appError(404, 'El registro no existe en tu expediente.');
+      const createdAt = now();
+      const id = randomUUID();
+      const previousHash = db.prepare(
+        'SELECT entry_hash FROM attendance_clarifications WHERE company_id=? ORDER BY rowid DESC LIMIT 1'
+      ).get(req.user.companyId)?.entry_hash || null;
+      const payload = { id, companyId: req.user.companyId, eventId: event.id, employeeId: context.employee.id,
+        createdBy: req.user.id, note: input.note, createdAt, previousHash };
+      const entryHash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+      db.transaction(() => {
+        db.prepare(
+          'INSERT INTO attendance_clarifications(id,company_id,event_id,employee_id,created_by,note,created_at,previous_hash,entry_hash) ' +
+          'VALUES(?,?,?,?,?,?,?,?,?)'
+        ).run(id, req.user.companyId, event.id, context.employee.id, req.user.id, input.note, createdAt, previousHash, entryHash);
+        writeAudit(req.user.companyId, req.user.id, 'attendance.clarification_added', 'attendance_event', event.id,
+          { clarificationId: id, entryHash });
+      })();
+      res.status(201).json({ clarification: { id, eventId: event.id, note: input.note, createdAt, entryHash },
+        originalRecordChanged: false });
+    } catch (error) { next(error); }
+  });
+
   app.get('/api/mobile/recent', authenticate, roles('admin'), (req, res, next) => {
     try {
       const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));
@@ -272,7 +333,7 @@ export function registerMobileRoutes(app, dependencies) {
         'JOIN mobile_attendance_evidence m ON m.attendance_event_id=e.id ' +
         'WHERE e.company_id=? ORDER BY e.occurred_at DESC LIMIT ?'
       ).all(req.user.companyId, limit);
-      res.json({ records: rows });
+      const getNotes = db.prepare(\n        'SELECT id,note,created_at AS createdAt,entry_hash AS entryHash FROM attendance_clarifications WHERE company_id=? AND event_id=? ORDER BY created_at,rowid'\n      );\n      res.json({ records: rows.map(row => ({ ...row, clarifications: getNotes.all(req.user.companyId, row.id) })) });
     } catch (error) { next(error); }
   });
 }
