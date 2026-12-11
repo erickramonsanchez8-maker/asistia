@@ -221,6 +221,7 @@ async function registerAttendance() {
     });
     state.status = await api('/api/mobile/status');
     renderStatus();
+    await loadHistory();
     el('location-title').textContent = 'Ubicación verificada';
     el('location-description').textContent = 'Distancia al establecimiento: ' + result.validation.distanceM + ' m.';
     setMessage(message, eventType === 'clock_in' ? 'Entrada registrada correctamente.' : 'Salida registrada correctamente.', false);
