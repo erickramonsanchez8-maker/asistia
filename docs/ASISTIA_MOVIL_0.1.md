@@ -28,6 +28,8 @@
 - Registros de entrada/salida escritos en attendance_events, con source='mobile'; la evidencia de validación se guarda en una tabla complementaria.
 - La ubicación exacta no se persiste. Se conserva únicamente la precisión GPS declarada y la distancia calculada al punto de la sucursal.
 - La PWA no hace seguimiento en segundo plano y no almacena respuestas de API en caché.
+- La PWA permite consultar los últimos 20 eventos del propio empleado y agregar aclaraciones append-only.
+- Las aclaraciones se guardan en una tabla separada, enlazadas al evento, con autor, fecha, hash encadenado y auditoría; la base impide actualizarlas o eliminarlas.
 - El panel de escritorio sincroniza las fichas existentes cada 8 segundos cuando cambian y permite crear/restablecer el acceso móvil desde la fila del trabajador.
 - La vista principal del escritorio incorpora una lista de los registros móviles recientes.
 - El panel Configurar móvil permite guardar geocerca y CIDR desde el escritorio; propone subredes privadas detectadas en las interfaces de red.
@@ -59,6 +61,7 @@ No se reemplazan ni se modifican las rutas existentes de /api/auth, /api/employe
 - Se rechazan precisión insuficiente, ubicación fuera del radio, IP no permitida, cuenta sin empleado, empleado inactivo, secuencia inválida y solicitud duplicada.
 - Cada envío incluye un UUID de idempotencia.
 - El servidor fija la hora; no acepta hora elegida por el teléfono.
+- La política de integridad deshabilita las rutas de solicitud/aprobación de correcciones (HTTP 410), impide UPDATE/DELETE sobre attendance_events y bloquea nuevas inserciones en attendance_adjustments. Una aclaración nunca cambia el evento original.
 - Se guardan distancia, precisión y hora de validación; no se guardan latitud ni longitud del trabajador.
 - Las rutas móviles exigen cuenta worker; un usuario administrativo no puede registrar asistencia como empleado.
 
@@ -91,7 +94,7 @@ La generación automática es implementación de código, todavía requiere vali
 
 Esta rama es una capa móvil inicial, no una sustitución de la asistencia heredada.
 
-La interfaz heredada 0.6.2 conserva las jornadas y los cálculos existentes en localStorage. Las fichas de empleados sí se replican a SQLite con el mismo ID, y la cuenta worker de móvil referencia ese ID; no se solicita volver a capturar al trabajador. Los eventos móviles se guardan en attendance_events y se muestran en la tarjeta “Registros móviles recientes” del escritorio.
+La interfaz heredada 0.6.2 conserva las jornadas y los cálculos existentes en localStorage. Las fichas de empleados sí se replican a SQLite con el mismo ID, y la cuenta worker de móvil referencia ese ID; no se solicita volver a capturar al trabajador. Los eventos móviles se guardan en attendance_events y se muestran en la tarjeta “Registros móviles recientes” del escritorio. El trabajador consulta sus eventos desde la PWA y puede adjuntar aclaraciones sin editar el movimiento.
 
 Límite importante: la tarjeta muestra los eventos móviles, pero estos todavía no se incorporan al cálculo histórico de jornadas, horas, retardos, descansos ni reportes de la interfaz heredada. No existe todavía una fuente única de asistencia. Tampoco se implementan descansos móviles en 0.1 porque la API actual solo define clock_in y clock_out.
 
@@ -101,5 +104,7 @@ Antes de integrar en main o distribuir a clientes, la siguiente fase debe:
 3. Decidir y probar los eventos de descanso sobre un modelo común.
 4. Verificar en Windows la generación de PFX, confianza local de la CA y regla del firewall; instalar la CA en teléfonos Android/iOS y probar geolocalización real.
 5. Probar el acceso por Wi-Fi desde teléfonos reales, además de una instalación Windows limpia.
+6. Integrar las aclaraciones en reportes administrativos y exportaciones; validar la verificación de la cadena de hashes.
+7. Retirar de la interfaz heredada cualquier control visual que todavía invite a solicitar o aprobar correcciones; la API ya las rechaza.
 
 No se debe habilitar para producción ni anunciar como sincronización completa hasta cerrar esos puntos.
