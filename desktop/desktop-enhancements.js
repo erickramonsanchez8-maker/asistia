@@ -472,7 +472,7 @@
       panel = document.createElement('section');
       panel.id = 'asistiaMobileActivity';
       panel.className = 'card asistia-mobile-panel';
-      panel.innerHTML = '<div class="page-head"><div><h3>Registros móviles recientes</h3><p class="hint">Eventos recibidos en la base local de ASISTIA.</p></div><div><span class="badge badge-info">Wi-Fi local</span> <button type="button" class="btn btn-ghost btn-sm" id="asistiaMobileSettings">Configurar móvil</button> <button type="button" class="btn btn-ghost btn-sm" id="asistiaMobileConnection">Ver acceso</button></div></div><div class="asistia-mobile-list" id="asistiaMobileList"><p class="hint">Consultando registros…</p></div>';
+      panel.innerHTML = '<div class="page-head"><div><h3>Registros móviles recientes</h3><p class="hint">Eventos inmutables recibidos en la base local. Las aclaraciones se conservan por separado.</p></div><div><span class="badge badge-info">Wi-Fi local</span> <button type="button" class="btn btn-ghost btn-sm" id="asistiaMobileSettings">Configurar móvil</button> <button type="button" class="btn btn-ghost btn-sm" id="asistiaMobileConnection">Ver acceso</button></div></div><div class="asistia-mobile-list" id="asistiaMobileList"><p class="hint">Consultando registros…</p></div>';
       panel.querySelector('#asistiaMobileSettings').addEventListener('click', openMobileSettings);
       panel.querySelector('#asistiaMobileConnection').addEventListener('click', openMobileConnection);
       pageHead.insertAdjacentElement('afterend', panel);
@@ -502,6 +502,16 @@
           type.className = 'asistia-mobile-type' + (record.eventType === 'clock_out' ? ' out' : '');
           type.textContent = record.eventType === 'clock_in' ? 'ENTRADA' : 'SALIDA';
           item.append(info,type);
+          if (Array.isArray(record.clarifications) && record.clarifications.length) {
+            const notes = document.createElement('div');
+            notes.className = 'asistia-mobile-clarifications';
+            record.clarifications.forEach(note => {
+              const noteLine = document.createElement('small');
+              noteLine.textContent = 'Aclaración · ' + note.note + ' · ' + new Date(note.createdAt).toLocaleString('es-MX');
+              notes.appendChild(noteLine);
+            });
+            item.appendChild(notes);
+          }
           list.appendChild(item);
         });
       }
