@@ -1,4 +1,4 @@
-const CACHE_NAME = 'asistia-mobile-shell-v2';
+const CACHE_NAME = 'asistia-mobile-shell-v3';
 const SHELL = [
   '/mobile/',
   '/mobile/index.html',
