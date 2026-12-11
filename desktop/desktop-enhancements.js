@@ -57,6 +57,8 @@
       .asistia-mobile-item small{display:block;color:#748398;font-size:11px;margin-top:3px}
       .asistia-mobile-type{padding:6px 9px;border-radius:99px;background:#eaf2fb;color:#245b91;font-size:10px;font-weight:800;white-space:nowrap}
       .asistia-mobile-type.out{background:#edf1f5;color:#55677b}
+      .asistia-mobile-clarifications{flex-basis:100%;width:100%;padding:8px 10px;border-left:3px solid #79a4cb;border-radius:8px;background:#edf3f8}
+      .asistia-mobile-clarifications small{color:#405166;white-space:normal;overflow-wrap:anywhere;line-height:1.45}
       @media(max-width:600px){.asistia-trial-panel{padding:32px 22px}.asistia-trial-badge{font-size:0;padding:8px}.asistia-trial-badge span{font-size:10px}.asistia-mobile-item{align-items:flex-start;flex-direction:column}}
     `;
     document.head.appendChild(style);
