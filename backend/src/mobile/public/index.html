@@ -54,6 +54,14 @@
         <button id="attendance-button" class="primary-button" type="button">Registrar entrada</button>
         <p id="attendance-message" class="message hidden" role="status"></p>
       </section>
+      <section class="panel history-panel">
+        <div class="history-heading">
+          <div><div class="eyebrow">BITÁCORA PERSONAL</div><h2>Mis registros</h2></div>
+          <button id="refresh-history" class="text-button" type="button">Actualizar</button>
+        </div>
+        <p class="muted history-intro">Tus registros son definitivos. Si necesitas explicar algo, agrega una aclaración sin cambiar la hora ni el movimiento.</p>
+        <div id="history-list" class="history-list" aria-live="polite"><p class="muted">Cargando historial...</p></div>
+      </section>
       <section class="privacy-card">
         <strong>Tu privacidad importa</strong>
         <p>ASISTIA solicita tu ubicación solo al registrar entrada o salida. No realiza seguimiento continuo ni guarda tus coordenadas exactas; conserva la precisión y la distancia calculada como evidencia del registro.</p>
