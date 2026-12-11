@@ -137,6 +137,11 @@ test('eventos de asistencia respetan la secuencia entrada/salida y conservan el 
   const events=await request('/api/attendance/events',{token:adminToken});
   assert.equal(events.data.events.length,2);
   assert.ok(events.data.events.every(e=>e.eventHash && e.receivedAt));
+  const direct=new Database(join(tempDir,'test.sqlite'));
+  try {
+    assert.throws(() => direct.prepare('UPDATE attendance_events SET occurred_at=? WHERE id=?').run(new Date().toISOString(),entry.data.event.id));
+    assert.throws(() => direct.prepare('DELETE FROM attendance_events WHERE id=?').run(entry.data.event.id));
+  } finally { direct.close(); }
 });
 
 test('administrador puede crear cuenta de trabajador vinculada a empleado',async()=>{
@@ -187,16 +192,6 @@ test('administrador puede crear cuenta de trabajador vinculada a empleado',async
   }});
   assert.equal(future.status,400);
 
-  const correction=await request('/api/attendance/corrections',{token:adminToken,method:'POST',body:{
-    eventId:otherEntry.data.event.id,reason:'Verificar registro capturado por error',proposedTime:new Date(Date.now()-120000).toISOString()
-  }});
-  assert.equal(correction.status,201,JSON.stringify(correction.data));
-  const selfReview=await request('/api/attendance/corrections/'+correction.data.correction.id+'/review',{
-    token:adminToken,method:'POST',body:{decision:'approved'}
-  });
-  assert.equal(selfReview.status,403);
-
-  // Una persona distinta revisa la solicitud; el original se conserva y se crea un ajuste enlazado.
   const supervisorCreated=await request('/api/users',{token:adminToken,method:'POST',body:{
     name:'Supervisor QA',email:'supervisor@test.example',password:'Supervisor-seguro-12345',role:'supervisor'
   }});
@@ -205,39 +200,23 @@ test('administrador puede crear cuenta de trabajador vinculada a empleado',async
     email:'supervisor@test.example',password:'Supervisor-seguro-12345'
   }});
   assert.equal(supervisorLogin.status,200,JSON.stringify(supervisorLogin.data));
-  const originalBefore=(await request('/api/attendance/events',{token:adminToken})).data.events.find(e=>e.id===otherEntry.data.event.id);
-  const reviewed=await request('/api/attendance/corrections/'+correction.data.correction.id+'/review',{
-    token:supervisorLogin.data.token,method:'POST',body:{decision:'approved'}
-  });
-  assert.equal(reviewed.status,200,JSON.stringify(reviewed.data));
-  assert.equal(reviewed.data.status,'approved');
-  assert.equal(reviewed.data.originalRecordPreserved,true);
-  assert.equal(reviewed.data.adjustment.originalEventId,otherEntry.data.event.id);
-  assert.ok(reviewed.data.adjustment.adjustmentHash);
-  const originalAfter=(await request('/api/attendance/events',{token:adminToken})).data.events.find(e=>e.id===otherEntry.data.event.id);
-  assert.equal(originalAfter.occurredAt,originalBefore.occurredAt);
-  assert.equal(originalAfter.adjustedAt,reviewed.data.adjustment.adjustedTime);
-  assert.equal(originalAfter.adjustmentHash,reviewed.data.adjustment.adjustmentHash);
-  const listedCorrections=await request('/api/attendance/corrections?limit=1',{token:supervisorLogin.data.token});
-  assert.equal(listedCorrections.status,200);
-  assert.equal(listedCorrections.data.pagination.total,1);
-  assert.equal(listedCorrections.data.corrections.find(c=>c.id===correction.data.correction.id).adjustmentId,reviewed.data.adjustment.id);
-  // La aprobación no puede invertir una entrada/salida ni producir una cronología inválida.
-  const existingEvents=(await request('/api/attendance/events',{token:adminToken})).data.events;
-  const qaEntry=existingEvents.find(e=>e.employeeNumber==='QA-001' && e.eventType==='clock_in');
-  assert.ok(qaEntry);
-  const invalidTimeline=await request('/api/attendance/corrections',{token:adminToken,method:'POST',body:{
-    eventId:qaEntry.id,reason:'Prueba de validación de secuencia temporal',proposedTime:new Date(Date.now()+60000).toISOString()
+
+  const correction=await request('/api/attendance/corrections',{token:adminToken,method:'POST',body:{
+    eventId:otherEntry.data.event.id,reason:'Verificar registro capturado por error',proposedTime:new Date(Date.now()-120000).toISOString()
   }});
-  assert.equal(invalidTimeline.status,201,JSON.stringify(invalidTimeline.data));
-  const invalidApproval=await request('/api/attendance/corrections/'+invalidTimeline.data.correction.id+'/review',{
+  assert.equal(correction.status,410);
+  const review=await request('/api/attendance/corrections/00000000-0000-4000-8000-000000000001/review',{
     token:supervisorLogin.data.token,method:'POST',body:{decision:'approved'}
   });
-  assert.equal(invalidApproval.status,409,JSON.stringify(invalidApproval.data));
+  assert.equal(review.status,410);
+  const originalAfterAttempt=(await request('/api/attendance/events',{token:adminToken})).data.events.find(e=>e.id===otherEntry.data.event.id);
+  assert.equal(originalAfterAttempt.occurredAt,otherEntry.data.event.occurred_at);
+  assert.equal(originalAfterAttempt.adjustedAt,null);
   const csv=await request('/api/reports/attendance.csv',{token:adminToken});
   assert.equal(csv.status,200);
   assert.match(csv.data,/fecha_ajustada/);
-  assert.ok(csv.data.includes(reviewed.data.adjustment.adjustedTime));
+  assert.ok(csv.data.includes('fecha_ajustada'));
+  assert.ok(!csv.data.includes('Verificar registro capturado por error'));
   const adjustedExit=await request('/api/attendance/events',{token:adminToken,method:'POST',body:{employeeId:otherId,eventType:'clock_out'}});
   assert.equal(adjustedExit.status,201,JSON.stringify(adjustedExit.data));
   const agreement=await request('/api/agreements',{token:adminToken,method:'POST',body:{employeeId:employee.id,version:'1.0',statement:'Acepto el uso del registro electrónico de asistencia conforme al aviso entregado.',method:'paper_reference'}});
