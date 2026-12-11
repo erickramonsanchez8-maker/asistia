@@ -552,7 +552,10 @@ app.get('/api/desktop/mobile-recent', requireDesktopBridge, (req,res,next) => {
       'JOIN mobile_attendance_evidence m ON m.attendance_event_id=e.id ' +
       'WHERE e.company_id=? ORDER BY e.occurred_at DESC LIMIT ?'
     ).all(admin.company_id,limit);
-    res.json({records:rows});
+    const getNotes = db.prepare(
+      'SELECT id,note,created_at AS createdAt,entry_hash AS entryHash FROM attendance_clarifications WHERE company_id=? AND event_id=? ORDER BY created_at,rowid'
+    );
+    res.json({records:rows.map(row=>({...row,clarifications:getNotes.all(admin.company_id,row.id)}))});
   } catch(error) { next(error); }
 });
 app.get('/api/desktop/mobile-events', requireDesktopBridge, (req,res,next) => {
