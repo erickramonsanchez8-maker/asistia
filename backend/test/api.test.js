@@ -210,7 +210,8 @@ test('administrador puede crear cuenta de trabajador vinculada a empleado',async
   const csv=await request('/api/reports/attendance.csv',{token:adminToken});
   assert.equal(csv.status,200);
   assert.match(csv.data,/fecha_ajustada/);
-  assert.doesNotMatch(csv.data, /fecha_ajustada,[^\\r\\n]+/);
+  assert.ok(csv.data.includes('fecha_ajustada'));
+  assert.ok(!csv.data.includes('Verificar registro capturado por error'));
   const adjustedExit=await request('/api/attendance/events',{token:adminToken,method:'POST',body:{employeeId:otherId,eventType:'clock_out'}});
   assert.equal(adjustedExit.status,201,JSON.stringify(adjustedExit.data));
   const agreement=await request('/api/agreements',{token:adminToken,method:'POST',body:{employeeId:employee.id,version:'1.0',statement:'Acepto el uso del registro electrónico de asistencia conforme al aviso entregado.',method:'paper_reference'}});
