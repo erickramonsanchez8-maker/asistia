@@ -1395,9 +1395,9 @@ function showHelp(){
       <li><b>Entrada:</b> escriba su nombre, selecciónese y pulse Registrar entrada.</li>
       <li><b>Comida:</b> durante la jornada puede marcar “Registrar salida a comida” y, al volver, “Registrar regreso de comida”. La duración se descuenta del tiempo efectivo y puede variar.</li>
       <li><b>Salida:</b> vuelva a identificarse. Si tiene una jornada abierta, el botón cambiará a Registrar salida.</li>
-      <li><b>Error:</b> no edite sus horas. Avise a su supervisor para una corrección autorizada.</li>
+      <li><b>Error:</b> no modifique ni vuelva a registrar una marca. Agregue una aclaración en ASISTIA Móvil o comuníquese con su responsable.</li>
       <li><b>No aparece su nombre:</b> verifique la ortografía o pida que lo den de alta y lo dejen activo.</li>
-      <li><b>Falta una marca:</b> no invente un segundo registro. Solicite la corrección administrativa.</li>
+      <li><b>Falta una marca:</b> no invente ni altere registros. Reporte la incidencia mediante una aclaración y el canal alternativo indicado por la empresa.</li>
       <li><b>PIN:</b> si su ficha tiene PIN, escríbalo en el recuadro turquesa antes de registrar. No se lo preste a otra persona.</li>
     </ol>
     <p class="hint">La hora es la de este dispositivo y no está certificada por un servidor. Cerrar esta página no borra su registro de hoy.</p>
@@ -1632,7 +1632,7 @@ function tableSessions(list){
       <td><span class="badge badge-${st.c}">${st.t}</span></td>
       <td>${inc||"—"}</td>
       <td><button class="btn btn-ghost btn-sm" data-detail="${s.id}">Detalle</button>
-          <button class="btn btn-ghost btn-sm" data-corr="${s.id}">Corregir</button></td>
+</td>
     </tr>`;
   }).join("")}</tbody></table></div>`;
 }
@@ -1889,7 +1889,7 @@ function openSchEditor(id){
 function viewIncidents(){
   const list = db.incidents;
   return `<div class="page-head"><h2>Incidencias</h2></div>
-    <p class="hint">Revisar una incidencia no cambia las horas. Las correcciones se hacen en el historial.</p>
+    <p class="hint">Revisar una incidencia no cambia los registros. Las aclaraciones se agregan por separado y quedan vinculadas al evento original.</p>
     ${list.length? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Empleado</th><th>Detalle</th><th>Estado</th><th></th></tr></thead><tbody>
     ${list.map(i=>{
       const e = empById(i.employeeId);
@@ -1902,7 +1902,7 @@ function viewIncidents(){
         <td><span class="badge badge-${i.reviewed?"ok":"warn"}">${i.reviewed?"Revisada":"Pendiente"}</span></td>
         <td><button class="btn btn-ghost btn-sm" data-inc="${i.id}">Abrir</button></td>
       </tr>`;
-    }).join("")}</tbody></table></div>` : `<div class="card empty"><h3>Sin incidencias</h3><p>Cuando existan retardos, jornadas abiertas o correcciones, aparecerán aquí.</p></div>`}`;
+    }).join("")}</tbody></table></div>` : `<div class="card empty"><h3>Sin incidencias</h3><p>Cuando existan retardos, jornadas abiertas o incidencias, aparecerán aquí.</p></div>`}`;
 }
 
 function viewReports(){
@@ -2154,10 +2154,10 @@ function viewCompliance(){
  <div class="card"><h3>Información que debe conocer la persona trabajadora</h3>
  <details><summary style="cursor:pointer;font-weight:700;color:var(--navy);padding:8px 0">Leer el acuerdo completo antes de aceptar</summary>
  <div class="article" style="padding-top:12px">
- <h4>I. Objeto y funcionamiento</h4><p>ASISTIA se utiliza para registrar y consultar eventos de inicio y fin de jornada, administrar incidencias y solicitudes de corrección y generar reportes de asistencia. La persona trabajadora debe registrar personalmente sus marcas, cuidar sus credenciales y no marcar por otra persona. El sistema puede guardar fecha/hora del evento, hora de recepción, empleado, sucursal, tipo de evento y trazas de seguridad según la modalidad y configuración.</p>
- <h4>II. Correcciones y fallas</h4><p>Si falta una marca, hay un error o el sistema falla, la persona trabajadora debe reportarlo por el canal alternativo que se indique. Las solicitudes de corrección deben incluir el registro, la hora propuesta y la razón. Deben revisarse por una persona autorizada distinta de quien solicita el cambio. El registro original y la decisión deben conservar trazabilidad; no se borrarán silenciosamente datos anteriores.</p>
+ <h4>I. Objeto y funcionamiento</h4><p>ASISTIA se utiliza para registrar y consultar eventos de inicio y fin de jornada, administrar incidencias y aclaraciones vinculadas a registros inmutables, y generar reportes de asistencia. La persona trabajadora debe registrar personalmente sus marcas, cuidar sus credenciales y no marcar por otra persona. El sistema puede guardar fecha/hora del evento, hora de recepción, empleado, sucursal, tipo de evento y trazas de seguridad según la modalidad y configuración.</p>
+ <h4>II. Incidencias y aclaraciones</h4><p>Los registros de asistencia son definitivos y no pueden editarse ni eliminarse. Si falta una marca, hay un error o el sistema falla, la persona trabajadora puede agregar una aclaración vinculada al evento, sin modificar su hora ni su tipo. La aclaración conserva autor, fecha y trazabilidad. También debe utilizarse el canal alternativo indicado por la empresa cuando sea necesario.</p>
  <h4>III. Uso de la información</h4><p>Los registros se utilizan para administrar asistencia y jornada, atender aclaraciones, preparar reportes y cumplir obligaciones legales o requerimientos de autoridad. Una marca no elimina el derecho de la persona trabajadora a explicar una incidencia ni determina por sí sola todas las consecuencias laborales.</p>
- <h4>IV. Datos personales</h4><p>Se podrán tratar datos de identificación y laborales, registros de entrada/salida, solicitudes de corrección y trazas técnicas. La empresa debe informar quién es el responsable, finalidades, medios para limitar el uso, contacto para derechos ARCO, conservación y cambios al aviso de privacidad. Esta plantilla no contempla reconocimiento facial, huellas ni otros datos biométricos; si se planean utilizar, se requiere evaluación y aviso específico antes de activarlos. El acceso debe limitarse al personal autorizado y el tratamiento debe contar con medidas de seguridad apropiadas.</p>
+ <h4>IV. Datos personales</h4><p>Se podrán tratar datos de identificación y laborales, registros de entrada/salida, aclaraciones vinculadas a eventos y trazas técnicas. La empresa debe informar quién es el responsable, finalidades, medios para limitar el uso, contacto para derechos ARCO, conservación y cambios al aviso de privacidad. Esta plantilla no contempla reconocimiento facial, huellas ni otros datos biométricos; si se planean utilizar, se requiere evaluación y aviso específico antes de activarlos. El acceso debe limitarse al personal autorizado y el tratamiento debe contar con medidas de seguridad apropiadas.</p>
  <h4>V. Seguridad y derechos</h4><p>La persona trabajadora debe proteger sus credenciales y reportar accesos sospechosos. La persona empleadora debe administrar permisos, proteger los accesos administrativos y mantener respaldos y procedimientos de continuidad. Sellos de tiempo o hashes pueden ayudar a detectar cambios, pero no garantizan por sí solos que el sistema sea inalterable. La persona trabajadora conserva sus derechos laborales, de privacidad y de defensa, incluidos los derechos ARCO conforme a la ley.</p>
  <h4>VI. Acuerdo laboral</h4><p>Las partes hacen constar que conocen el funcionamiento descrito y acuerdan utilizar el registro electrónico de jornada conforme a la legislación aplicable, incluido el artículo 132, fracción XXXIV, de la Ley Federal del Trabajo, cuando resulte aplicable. Este documento no implica renuncia a salarios, descansos, privacidad ni otros derechos irrenunciables. Los cambios materiales de finalidad o de sistema deben comunicarse y documentarse.</p>
  <h4>VII. Constancia</h4><p>La persona trabajadora declara que tuvo oportunidad de leer, preguntar y recibir copia. La aceptación en esta aplicación es una constancia local de lectura y acuerdo; no sustituye una firma autógrafa o electrónica válida ni la revisión jurídica. La empresa debe completar los datos de privacidad y validar este documento antes de usarlo.</p>
@@ -2172,7 +2172,7 @@ function viewCompliance(){
  <div class="field"><label>Contacto de privacidad / solicitudes ARCO *</label><input name="privacyContact" required placeholder="Correo o domicilio"></div>
  <div class="field"><label>Aviso de privacidad integral (URL o ubicación) *</label><input name="privacyUrl" required placeholder="Liga o ubicación del aviso"></div>
  <div class="field"><label>Plazo o criterio de conservación de datos *</label><input name="retention" required placeholder="Plazo definido conforme a obligaciones legales"></div>
- <div class="field"><label>Canal alternativo para fallas y correcciones *</label><textarea name="fallbackChannel" rows="2" required placeholder="Correo, teléfono, responsable y horario"></textarea></div>
+ <div class="field"><label>Canal alternativo para fallas e incidencias *</label><textarea name="fallbackChannel" rows="2" required placeholder="Correo, teléfono, responsable y horario"></textarea></div>
  <label class="check"><input type="checkbox" name="confirm" required> Confirmo que la persona trabajadora leyó el acuerdo, tuvo oportunidad de preguntar, conoce el aviso de privacidad y los canales de aclaración, y manifiesta su acuerdo con el método de registro. La identidad se verificó por el responsable. Entiendo que no se renuncia a derechos laborales ni de privacidad.</label>
  <div class="toolbar"><button class="btn btn-primary" type="submit">Guardar constancia y descargar copia</button></div></form>`:`<p class="hint">Primero registra trabajadores en Empleados.</p>`}</div>
  <div class="card"><h3>Expediente y verificación</h3><p class="hint">Constancias locales: ${agreements.length} · Eventos de auditoría: ${db.audit.length}</p><div class="toolbar"><button class="btn btn-primary" id="compExport">Exportar expediente con huella</button><button class="btn btn-ghost" id="compVerify">Verificar consistencia</button></div>
@@ -2220,7 +2220,7 @@ Los datos tratados pueden incluir identificación y datos laborales, registros d
 Aviso de privacidad integral: ${a.privacyUrl}
 Contacto de privacidad / derechos ARCO: ${a.privacyContact}
 Plazo o criterio de conservación: ${a.retention}
-Canal alternativo para fallas y correcciones: ${a.fallbackChannel}
+Canal alternativo para fallas e incidencias: ${a.fallbackChannel}
 
 5. SEGURIDAD Y DERECHOS
 La persona trabajadora protegerá sus credenciales y reportará accesos sospechosos. La persona empleadora administrará permisos y medidas de seguridad, y mantendrá respaldos y continuidad. Los sellos de tiempo y hashes pueden ayudar a detectar cambios, pero no garantizan por sí solos que un sistema sea inalterable. Se conservan los derechos laborales, de privacidad y de defensa, incluidos los derechos ARCO conforme a la ley.
@@ -2305,7 +2305,6 @@ function bindSection(){
     renderAdmin();
   });
   document.querySelectorAll("[data-detail]").forEach(b=> b.onclick = ()=> showSession(b.dataset.detail));
-  document.querySelectorAll("[data-corr]").forEach(b=> b.onclick = ()=> correctSession(b.dataset.corr));
   document.querySelectorAll("[data-ed]").forEach(b=> b.onclick = ()=> openEmpEditor(b.dataset.ed));
   document.querySelectorAll("[data-det]").forEach(b=> b.onclick = ()=>{ ui.detailEmployeeId=b.dataset.det; renderAdmin(); });
   document.querySelectorAll("[data-tog]").forEach(b=> b.onclick = ()=> toggleEmp(b.dataset.tog));
@@ -2410,38 +2409,6 @@ function showSession(id){
     ${s.corrections&&s.corrections.length? `<h4>Historial de correcciones</h4><ul>${s.corrections.map(c=>`<li>${escapeHtml(c.at)} · ${escapeHtml(c.by)} · ${escapeHtml(c.reason)}<br>Antes: ${escapeHtml(c.before)} → Después: ${escapeHtml(c.after)}</li>`).join("")}</ul>`:""}
     <button class="btn btn-navy" id="cNo">Cerrar</button>`);
   document.getElementById("cNo").onclick = closeModal;
-}
-async function correctSession(id){
-  const s = db.sessions.find(x=>x.id===id); if(!s) return;
-  const e = empById(s.employeeId)||{};
-  const inVal = toLocalInput(s.clockIn);
-  const outVal = toLocalInput(s.clockOut);
-  const r = await promptBox("Corrección administrativa", `
-    <p>Registro original de ${escapeHtml(employeeName(e))} el ${formatDateShort(s.operationalDate)}.</p>
-    <p>Entrada original: ${formatTimeSec(s.clockIn)} · Salida original: ${s.clockOut?formatTimeSec(s.clockOut):"sin salida"}</p>
-    <div class="field"><label>Nueva entrada (hora local del dispositivo)</label><input type="datetime-local" name="cin" value="${inVal}" required></div>
-    <div class="field"><label>Nueva salida (vacío = dejar abierta)</label><input type="datetime-local" name="cout" value="${outVal}"></div>
-    <div class="field"><label>Motivo obligatorio</label><textarea name="reason" required minlength="5"></textarea></div>`);
-  if(!r) return;
-  if(!r.reason || r.reason.trim().length<5){ toast("El motivo es obligatorio.","err"); return; }
-  const ok = await confirmBox("Confirmar corrección","Se conservará el valor anterior y quedará constancia en auditoría.","Guardar corrección");
-  if(!ok) return;
-  const before = JSON.stringify({in:s.clockIn,out:s.clockOut});
-  s.clockIn = new Date(r.cin).toISOString();
-  s.clockOut = r.cout ? new Date(r.cout).toISOString() : null;
-  if(s.clockOut && new Date(s.clockOut)<new Date(s.clockIn) && !(s.scheduleSnapshot&&s.scheduleSnapshot.overnight)){
-    toast("La salida no puede ser anterior a la entrada.","err");
-    const prev = JSON.parse(before); s.clockIn=prev.in; s.clockOut=prev.out; return;
-  }
-  s.corrected = true; s.source = s.source||"kiosk";
-  s.durationMs = s.clockOut ? sessionDurationMs(s) : null;
-  s.lateMinutes = computeLate(s);
-  s.corrections = s.corrections||[];
-  const after = JSON.stringify({in:s.clockIn,out:s.clockOut});
-  s.corrections.push({at: nowIso(), by: db.company.adminName, reason: r.reason.trim(), before, after});
-  addIncident("correction", s.employeeId, s.id, "Corrección administrativa: "+r.reason.trim());
-  audit("correccion", employeeName(e)+" · "+r.reason.trim());
-  saveDb(); toast("Corrección guardada. El original quedó en el historial.","ok"); renderAdmin();
 }
 async function toggleEmp(id){
   const e = empById(id); if(!e) return;
