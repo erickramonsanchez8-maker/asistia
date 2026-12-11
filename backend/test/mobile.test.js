@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
 
 const backendDir = fileURLToPath(new URL('..', import.meta.url));
 let child;
@@ -410,6 +411,18 @@ test('los registros GPS válidos se guardan en la bitácora canónica de la API'
   assert.equal(originalAfter.occurredAt, originalBefore.occurredAt);
   assert.equal(originalAfter.eventHash, originalBefore.eventHash);
   assert.equal(originalAfter.adjustedAt, null);
+  const direct = new Database(join(tempDir, 'mobile-test.sqlite'));
+  try {
+    assert.throws(() => direct.prepare('UPDATE attendance_clarifications SET note=? WHERE id=?').run('Nota modificada', clarification.data.clarification.id));
+    assert.throws(() => direct.prepare('DELETE FROM attendance_clarifications WHERE id=?').run(clarification.data.clarification.id));
+  } finally { direct.close(); }
+  const integrity = spawnSync(process.execPath, ['src/verify-integrity.js'], {
+    cwd: backendDir,
+    env: { ...process.env, DATABASE_PATH: join(tempDir, 'mobile-test.sqlite') },
+    encoding: 'utf8'
+  });
+  assert.equal(integrity.status, 0, integrity.stderr || integrity.stdout);
+
 
   const events = await request('/api/attendance/events', { token: adminToken });
   assert.equal(events.status, 200);
