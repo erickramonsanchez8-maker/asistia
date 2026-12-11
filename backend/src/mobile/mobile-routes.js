@@ -336,7 +336,10 @@ export function registerMobileRoutes(app, dependencies) {
         'JOIN mobile_attendance_evidence m ON m.attendance_event_id=e.id ' +
         'WHERE e.company_id=? ORDER BY e.occurred_at DESC LIMIT ?'
       ).all(req.user.companyId, limit);
-      const getNotes = db.prepare(\n        'SELECT id,note,created_at AS createdAt,entry_hash AS entryHash FROM attendance_clarifications WHERE company_id=? AND event_id=? ORDER BY created_at,rowid'\n      );\n      res.json({ records: rows.map(row => ({ ...row, clarifications: getNotes.all(req.user.companyId, row.id) })) });
+      const getNotes = db.prepare(
+        'SELECT id,note,created_at AS createdAt,entry_hash AS entryHash FROM attendance_clarifications WHERE company_id=? AND event_id=? ORDER BY created_at,rowid'
+      );
+      res.json({ records: rows.map(row => ({ ...row, clarifications: getNotes.all(req.user.companyId, row.id) })) });
     } catch (error) { next(error); }
   });
 }
