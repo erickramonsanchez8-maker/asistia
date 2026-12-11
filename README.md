@@ -26,6 +26,9 @@ ASISTIA Móvil es una aplicación web progresiva (PWA) servida por la computador
 - El registro móvil admite entrada y salida. Las pausas de comida continúan administrándose desde ASISTIA PC.
 - El empleado se registra una sola vez en PC. **Crear / restablecer móvil** genera credenciales vinculadas a esa misma ficha; no crea otro empleado.
 - Los eventos de PC y teléfono se guardan en el historial central local y el escritorio los proyecta al historial y reportes.
+- Los registros originales son inmutables: la API y SQLite bloquean su modificación y eliminación; las solicitudes de corrección están deshabilitadas.
+- El trabajador consulta sus últimos 20 movimientos y puede añadir aclaraciones separadas del evento. Cada aclaración conserva autor, fecha, auditoría y hash; tampoco se puede editar ni borrar.
+- Las aclaraciones móviles aparecen en la bitácora móvil del escritorio.
 
 ## Primera configuración para probar
 
