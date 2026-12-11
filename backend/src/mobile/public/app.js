@@ -57,6 +57,101 @@ async function loadProfile() {
   state.status = await api('/api/mobile/status');
   renderStatus();
   showHome();
+  await loadHistory();
+}
+function formatEventDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? value : new Intl.DateTimeFormat('es-MX', {
+    dateStyle: 'medium', timeStyle: 'short'
+  }).format(date);
+}
+async function loadHistory() {
+  const list = el('history-list');
+  if (!list) return;
+  list.textContent = 'Cargando historial...';
+  try {
+    const data = await api('/api/mobile/history');
+    list.replaceChildren();
+    if (!data.events || !data.events.length) {
+      const empty = document.createElement('p');
+      empty.className = 'history-empty';
+      empty.textContent = 'Todavía no tienes registros.';
+      list.append(empty);
+      return;
+    }
+    data.events.forEach(event => {
+      const item = document.createElement('article');
+      item.className = 'history-item';
+      const head = document.createElement('div');
+      head.className = 'history-item-head';
+      const info = document.createElement('div');
+      const title = document.createElement('div');
+      title.className = 'history-event-title';
+      title.textContent = event.eventType === 'clock_in' ? 'Entrada registrada' : 'Salida registrada';
+      const date = document.createElement('div');
+      date.className = 'history-event-time';
+      date.textContent = formatEventDate(event.occurredAt);
+      info.append(title, date);
+      const source = document.createElement('span');
+      source.className = 'history-source';
+      source.textContent = event.source === 'mobile' ? 'Móvil' : 'Registro';
+      head.append(info, source);
+      item.append(head);
+
+      const notes = document.createElement('div');
+      notes.className = 'clarification-list';
+      (event.clarifications || []).forEach(note => {
+        const noteBox = document.createElement('div');
+        noteBox.className = 'clarification-note';
+        const noteText = document.createElement('p');
+        noteText.textContent = note.note;
+        const meta = document.createElement('small');
+        meta.textContent = 'Aclaración · ' + formatEventDate(note.createdAt);
+        noteBox.append(noteText, meta);
+        notes.append(noteBox);
+      });
+      item.append(notes);
+
+      const form = document.createElement('form');
+      form.className = 'clarification-form';
+      const textarea = document.createElement('textarea');
+      textarea.maxLength = 1000;
+      textarea.minLength = 3;
+      textarea.required = true;
+      textarea.placeholder = 'Escribe una aclaración sobre este registro...';
+      textarea.setAttribute('aria-label', 'Aclaración del registro ' + formatEventDate(event.occurredAt));
+      const submit = document.createElement('button');
+      submit.type = 'submit';
+      submit.textContent = 'Agregar aclaración';
+      const status = document.createElement('p');
+      status.className = 'clarification-status';
+      form.append(textarea, submit, status);
+      form.addEventListener('submit', async formEvent => {
+        formEvent.preventDefault();
+        const note = textarea.value.trim();
+        if (note.length < 3) {
+          status.textContent = 'Escribe al menos 3 caracteres.';
+          return;
+        }
+        submit.disabled = true;
+        status.textContent = 'Guardando aclaración...';
+        try {
+          await api('/api/mobile/clarifications', {
+            method: 'POST',
+            body: JSON.stringify({ eventId: event.id, note })
+          });
+          await loadHistory();
+        } catch (error) {
+          status.textContent = error.message || 'No se pudo guardar la aclaración.';
+          submit.disabled = false;
+        }
+      });
+      item.append(form);
+      list.append(item);
+    });
+  } catch (error) {
+    list.textContent = error.message || 'No se pudo cargar tu historial.';
+  }
 }
 function friendlyError(error) {
   const message = error && error.message ? error.message : 'Ocurrió un error inesperado.';
@@ -141,6 +236,7 @@ function logout() {
 el('login-form').addEventListener('submit', login);
 el('logout-button').addEventListener('click', logout);
 el('attendance-button').addEventListener('click', registerAttendance);
+el('refresh-history').addEventListener('click', loadHistory);
 window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   state.installPrompt = event;
