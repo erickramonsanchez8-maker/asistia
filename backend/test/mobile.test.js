@@ -389,6 +389,28 @@ test('los registros GPS válidos se guardan en la bitácora canónica de la API'
   });
   assert.equal(exit.status, 201, JSON.stringify(exit.data));
 
+  const beforeClarification = await request('/api/attendance/events', { token: adminToken });
+  const originalBefore = beforeClarification.data.events.find(event => event.id === entry.data.event.id);
+  const clarification = await request('/api/mobile/clarifications', {
+    method: 'POST',
+    token: workerToken,
+    body: { eventId: entry.data.event.id, note: 'La entrada quedó registrada correctamente; dejo esta nota de prueba.' }
+  });
+  assert.equal(clarification.status, 201, JSON.stringify(clarification.data));
+  assert.equal(clarification.data.originalRecordChanged, false);
+
+  const history = await request('/api/mobile/history', { token: workerToken });
+  assert.equal(history.status, 200, JSON.stringify(history.data));
+  const clarifiedEvent = history.data.events.find(event => event.id === entry.data.event.id);
+  assert.equal(clarifiedEvent.clarifications.length, 1);
+  assert.match(clarifiedEvent.clarifications[0].note, /nota de prueba/);
+
+  const afterClarification = await request('/api/attendance/events', { token: adminToken });
+  const originalAfter = afterClarification.data.events.find(event => event.id === entry.data.event.id);
+  assert.equal(originalAfter.occurredAt, originalBefore.occurredAt);
+  assert.equal(originalAfter.eventHash, originalBefore.eventHash);
+  assert.equal(originalAfter.adjustedAt, null);
+
   const events = await request('/api/attendance/events', { token: adminToken });
   assert.equal(events.status, 200);
   const mobileEvents = events.data.events.filter(event => event.employeeId === employeeId && event.source === 'mobile');
