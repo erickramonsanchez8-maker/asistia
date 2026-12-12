@@ -1,0 +1,58 @@
+name: Deploy ASISTIA web and PWA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "index.html"
+      - ".github/workflows/pages-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare static site
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f index.html || { echo "No se encontró la página principal existente."; exit 1; }
+          test -f app/index.html || { echo "Falta app/index.html. Sube primero el contenido de ASISTIA PWA a /app."; exit 1; }
+          mkdir -p _site/app/icons
+          cp index.html _site/index.html
+          cp app/index.html app/app.js app/core.js app/style.css app/manifest.webmanifest app/sw.js _site/app/
+          cp app/icons/icon.svg _site/app/icons/icon.svg
+          convert -background none _site/app/icons/icon.svg -resize 192x192 _site/app/icons/icon-192.png
+          convert -background none _site/app/icons/icon.svg -resize 512x512 _site/app/icons/icon-512.png
+          cp _site/app/icons/icon-192.png _site/app/icons/apple-touch-icon.png
+          curl -fsSL https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js -o _site/app/pdf-lib.min.js
+          test "$(wc -c < _site/app/pdf-lib.min.js)" -gt 100000
+          touch _site/.nojekyll
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
