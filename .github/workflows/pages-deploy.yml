@@ -4,9 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "app/**"
-      - "index.html"
-      - ".github/workflows/pages-deploy.yml"
+      - "app/READY"
   workflow_dispatch:
 
 permissions:
