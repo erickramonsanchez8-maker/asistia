@@ -196,6 +196,7 @@
   }
 
   root.addEventListener('click', async ev => {
+    scheduleAutoLock();
     const tab = ev.target.closest('[data-tab]');
     if (tab) { activeTab = tab.dataset.tab; return render(); }
     const attendance = ev.target.closest('[data-attendance]');
@@ -203,7 +204,7 @@
       try {
         const record = await C.recordAttendance(session.employee.id, attendance.dataset.attendance);
         notify(TYPES[record.type] + ' registrada a las ' + fmtTime(record.createdAt) + '.', 'success');
-        return render();
+        await render(); scheduleAutoLock(12000); return;
       } catch (e) { return notify(e.message, 'error'); }
     }
     const action = ev.target.closest('[data-action]');
@@ -263,6 +264,7 @@
 
   root.addEventListener('submit', async ev => {
     ev.preventDefault();
+    scheduleAutoLock();
     const form = ev.target;
     try {
       if (form.id === 'setup-form') {
