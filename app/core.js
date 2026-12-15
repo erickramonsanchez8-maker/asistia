@@ -434,12 +434,13 @@
     const db = await openDB();
     try {
       const tx = db.transaction(['meta', 'employees', 'records', 'clarifications', 'audit'], 'readwrite');
+      const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
       for (const name of ['meta', 'employees', 'records', 'clarifications', 'audit']) {
         const store = tx.objectStore(name);
         store.clear();
         for (const item of p[name]) store.put(item);
       }
-      await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+      await done;
     } finally { db.close(); }
     return true;
   }
