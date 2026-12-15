@@ -4,7 +4,7 @@
   const root = document.getElementById('app');
   let session = null;
   let activeTab = 'inicio';
-  let toastTimer = null;
+  let toastTimer = null;\n  let idleTimer = null;\n\n  function scheduleAutoLock(ms) {\n    clearTimeout(idleTimer);\n    if (!session) return;\n    const delay = ms || (session.role === 'employee' ? 60000 : 120000);\n    idleTimer = setTimeout(() => {\n      session = null; activeTab = 'inicio'; clearInterval(window.__asistiaClock);\n      render().then(() => notify('Sesión cerrada automáticamente por inactividad.', 'warning'));\n    }, delay);\n  }
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]));
   const fmtTime = value => new Intl.DateTimeFormat('es-MX', { hour:'2-digit', minute:'2-digit' }).format(new Date(value));
@@ -198,7 +198,7 @@
     const action = ev.target.closest('[data-action]');
     if (action) {
       try {
-        if (action.dataset.action === 'logout') { session = null; activeTab = 'inicio'; clearInterval(window.__asistiaClock); return render(); }
+        if (action.dataset.action === 'logout') { session = null; activeTab = 'inicio'; clearTimeout(idleTimer); clearInterval(window.__asistiaClock); return render(); }
         if (action.dataset.action === 'admin-login') return adminLoginDialog();
         if (action.dataset.action === 'register-biometric') {
           await C.registerBiometric(session.employee.id);
@@ -266,11 +266,11 @@
         const pin = form.querySelector('#employee-pin').value;
         const employee = await C.verifyEmployee(no, pin);
         if (!employee) throw new Error('Número de empleado o PIN incorrecto.');
-        session = { role:'employee', employee }; activeTab = 'inicio'; return render();
+        session = { role:'employee', employee }; activeTab = 'inicio'; await render(); scheduleAutoLock(); return;
       }
       if (form.id === 'biometric-login') {
         const employee = await C.verifyBiometric(form.querySelector('#biometric-no').value);
-        session = { role:'employee', employee }; activeTab = 'inicio'; return render();
+        session = { role:'employee', employee }; activeTab = 'inicio'; await render(); scheduleAutoLock(); return;
       }
       if (form.id === 'employee-form') {
         await C.addEmployee(form.querySelector('#new-employee-no').value, form.querySelector('#new-employee-name').value, form.querySelector('#new-employee-pin').value);
@@ -305,6 +305,25 @@
         notify('PIN administrativo actualizado.', 'success'); return render();
       }
     } catch (e) { notify(e.message || 'No se pudo completar la operación.', 'error'); }
+  });
+
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && session) {
+      hiddenAt = Date.now();
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        if (session && document.hidden) {
+          session = null; activeTab = 'inicio';
+          clearInterval(window.__asistiaClock);
+        }
+      }, 15000);
+    } else if (!document.hidden) {
+      if (hiddenAt && Date.now() - hiddenAt >= 15000 && session) {
+        session = null; activeTab = 'inicio'; render().then(() => notify('Sesión cerrada al salir de ASISTIA.', 'warning'));
+      } else scheduleAutoLock();
+      hiddenAt = 0;
+    }
   });
 
   if (!window.indexedDB || !window.crypto?.subtle) {
