@@ -316,6 +316,7 @@
         if (session && document.hidden) {
           session = null; activeTab = 'inicio';
           clearInterval(window.__asistiaClock);
+          render();
         }
       }, 15000);
     } else if (!document.hidden) {
