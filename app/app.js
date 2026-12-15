@@ -205,12 +205,11 @@
           notify('Biometría de este dispositivo configurada.', 'success'); return render();
         }
         if (action.dataset.action === 'remove-own-biometric') {
-          const pin = await ask('Desactivar biometría', 'Confirma tu PIN personal de seis dígitos.', 'password', 'PIN personal');
-          if (pin === null) return;
-          const verified = await C.verifyEmployee(session.employee.employeeNo, pin);
-          if (!verified) return notify('PIN incorrecto.', 'error');
-          // La eliminación de la credencial se gestiona mediante el panel administrador.
-          return notify('Solicita al administrador que restablezca tu acceso para quitar la credencial biométrica.', 'warning');
+          const adminPin = await ask('Desactivar biometría', 'El administrador debe confirmar esta acción con su PIN.', 'password', 'PIN de administrador');
+          if (adminPin === null) return;
+          await C.removeBiometric(session.employee.id, adminPin);
+          notify('La credencial biométrica de este dispositivo fue desactivada.', 'success');
+          return render();
         }
         if (action.dataset.action === 'export-csv') {
           const rows = await C.allRecords();
