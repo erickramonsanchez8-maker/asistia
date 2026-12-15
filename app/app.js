@@ -224,8 +224,7 @@
         }
         if (action.dataset.action === 'export-csv') {
           const rows = await C.allRecords();
-          const csv = ['Folio,Numero empleado,Nombre,Movimiento,Fecha y hora local,Día', ...rows.map(r => [r.id,r.employeeNo,r.employeeName,TYPES[r.type],fmtDateTime(r.createdAt),r.day].map(v => '"' + String(v).replace(/"/g,'""') + '"').join(','))].join('\r
-');
+          const csv = ['Folio,Numero empleado,Nombre,Movimiento,Fecha y hora local,Día', ...rows.map(r => [r.id,r.employeeNo,r.employeeName,TYPES[r.type],fmtDateTime(r.createdAt),r.day].map(v => '"' + String(v).replace(/"/g,'""') + '"').join(','))].join(String.fromCharCode(13,10));
           download('ASISTIA-registros-' + C.localDay() + '.csv', new Blob(['\ufeff' + csv], { type:'text/csv;charset=utf-8' }));
           return;
         }
