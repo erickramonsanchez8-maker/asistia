@@ -341,10 +341,11 @@
     return concat(prefix, x, y);
   }
   function fromHex(hex) { return Uint8Array.from(hex.match(/.{2}/g).map(x => parseInt(x, 16))); }
-  async function registerBiometric(employeeId) {
+  async function registerBiometric(employeeId, employeePin) {
     if (!window.PublicKeyCredential || !navigator.credentials) throw new Error('Este navegador no permite autenticación biométrica segura.');
     const employee = await get('employees', employeeId);
     if (!employee || !employee.active) throw new Error('Empleado no disponible.');
+    if (!employeePin || !(await verifyPasswordRecord(employeePin, employee.pin))) throw new Error('El empleado debe confirmar su identidad con su PIN actual antes de registrar la biometría.');
     const challenge = randomBytes(32);
     const credential = await navigator.credentials.create({ publicKey: {
       challenge, rp: { name: 'ASISTIA', id: location.hostname },
