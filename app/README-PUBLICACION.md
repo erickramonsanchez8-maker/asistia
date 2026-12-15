@@ -10,6 +10,8 @@ URL de publicación: https://erickramonsanchez8-maker.github.io/asistia/app/
 - Registro de entrada, inicio de comida, fin de comida y salida.
 - Los movimientos se agregan como eventos nuevos; la interfaz no permite editar ni eliminar asistencias.
 - Aclaraciones separadas y revisables por administración.
+- Reporte de asistencia en PDF rasterizado (páginas como imagen, sin celdas ni texto seleccionable); no exporta Excel ni CSV.
+- Registro de una credencial WebAuthn por empleado desde el directorio de personal, con confirmación del PIN del empleado y del autenticador del dispositivo.
 - Acceso biométrico opcional mediante WebAuthn del dispositivo compatible: Face ID, huella o Windows Hello.
 - Respaldo exportable cifrado con AES-GCM y contraseña independiente.
 - Cierre automático de sesión por inactividad y al dejar la aplicación en segundo plano.
@@ -24,13 +26,17 @@ URL de publicación: https://erickramonsanchez8-maker.github.io/asistia/app/
 5. Las aclaraciones se consultan desde su propio historial y el panel de administración.
 6. En **Ajustes**, descarga periódicamente un respaldo cifrado y conserva la contraseña en un lugar distinto.
 
+## Reporte PDF
+
+Desde **Registros**, selecciona **Descargar reporte PDF**. El documento incluye resumen, periodo, folio, número y nombre del empleado, movimiento y fecha/hora. Se genera como páginas rasterizadas para que el contenido no sea seleccionable ni se comporte como una hoja de cálculo editable. El PDF sigue siendo un archivo que podría anotarse o manipularse con herramientas externas; no es un mecanismo de firma digital.
+
 ## Seguridad biométrica: importante en teléfonos compartidos
 
 ASISTIA utiliza WebAuthn y la autenticación local del sistema operativo. La huella o el rostro no salen del teléfono y la aplicación no recibe plantillas biométricas.
 
 Esta verificación confirma a una persona autorizada por el autenticador del teléfono, pero **no compara por sí misma el rostro con la identidad del empleado**. En un teléfono compartido, Face ID/huella normalmente pertenece al propietario o a las personas configuradas en el sistema; no crea una identidad biométrica independiente por trabajador. Por eso, la biometría es opcional y el PIN individual sigue disponible. No se debe presentar como prueba de identidad laboral individual.
 
-Para quitar la credencial biométrica de un empleado, el administrador puede restablecer su PIN; esto elimina también la credencial anterior. El propio empleado puede solicitar al administrador que desactive la credencial con su confirmación.
+Desde el directorio **Personal**, el administrador puede seleccionar **Agregar biometría**. El empleado debe introducir su propio PIN y confirmar con Face ID, huella o Windows Hello en el dispositivo. Para retirarla, el administrador usa **Retirar biometría** y confirma con el PIN administrativo. Restablecer el PIN del empleado también elimina la credencial anterior.
 
 ## Almacenamiento y límites
 
