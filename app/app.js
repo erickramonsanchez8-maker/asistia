@@ -143,9 +143,9 @@
       content += '<div class="quick-grid"><button class="quick-card" data-tab="empleados" type="button"><span>♙</span><b>Administrar personal</b><small>Altas y accesos</small></button><button class="quick-card" data-tab="aclaraciones" type="button"><span>✎</span><b>Revisar aclaraciones</b><small>' + pending + ' pendientes</small></button></div>';
     } else if (activeTab === 'empleados') {
       content += card('Agregar empleado', '<form id="employee-form" class="form-stack compact">' + field('Número de empleado','new-employee-no','text','Ej. EMP001','maxlength="20" required autocapitalize="characters"') + field('Nombre completo','new-employee-name','text','Nombre y apellidos','maxlength="90" required') + field('PIN personal','new-employee-pin','password','6 dígitos','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required') + '<button class="btn primary full" type="submit">Registrar empleado</button></form>');
-      content += card('Directorio de personal', employees.length ? '<div class="employee-list">' + employees.map(e => '<div class="employee-row"><div class="avatar">' + esc(e.name.slice(0,1).toUpperCase()) + '</div><div class="employee-info"><b>' + esc(e.name) + '</b><small>' + esc(e.employeeNo) + ' · ' + (e.active ? 'Activo' : 'Inactivo') + '</small></div><span class="state-pill ' + (e.active ? 'ok' : 'off') + '">' + (e.active ? 'ACTIVO' : 'INACTIVO') + '</span><button class="mini-btn" type="button" data-employee-action="reset-pin" data-id="' + esc(e.id) + '" title="Restablecer PIN">•••</button><button class="mini-btn" type="button" data-employee-action="toggle" data-active="' + e.active + '" data-id="' + esc(e.id) + '" title="' + (e.active ? 'Desactivar' : 'Activar') + '">' + (e.active ? 'Ⅱ' : '▶') + '</button></div>').join('') + '</div>' : empty('Aún no has agregado empleados.'));
+      content += card('Directorio de personal', employees.length ? '<div class="employee-list">' + employees.map(e => '<div class="employee-row"><div class="avatar">' + esc(e.name.slice(0,1).toUpperCase()) + '</div><div class="employee-info"><b>' + esc(e.name) + '</b><small>' + esc(e.employeeNo) + ' · ' + (e.active ? 'Activo' : 'Inactivo') + '</small><small class="bio-label ' + (e.hasBiometric ? 'bio-ready' : '') + '">' + (e.hasBiometric ? '● Credencial biométrica registrada' : '○ Sin credencial biométrica') + '</small></div><span class="state-pill ' + (e.active ? 'ok' : 'off') + '">' + (e.active ? 'ACTIVO' : 'INACTIVO') + '</span><button class="btn small ' + (e.hasBiometric ? 'secondary' : 'biometric') + '" type="button" data-employee-action="' + (e.hasBiometric ? 'remove-biometric' : 'register-biometric') + '" data-id="' + esc(e.id) + '">' + (e.hasBiometric ? 'Retirar biometría' : 'Agregar biometría') + '</button><button class="mini-btn" type="button" data-employee-action="reset-pin" data-id="' + esc(e.id) + '" title="Restablecer PIN">•••</button><button class="mini-btn" type="button" data-employee-action="toggle" data-active="' + e.active + '" data-id="' + esc(e.id) + '" title="' + (e.active ? 'Desactivar' : 'Activar') + '">' + (e.active ? 'Ⅱ' : '▶') + '</button></div>').join('') + '</div><div class="notice warning"><b>Privacidad biométrica:</b> ASISTIA almacena una credencial criptográfica del dispositivo, nunca fotografías ni plantillas del rostro o huella. Cada alta requiere el PIN del empleado y la confirmación biométrica del teléfono.</div>' : empty('Aún no has agregado empleados.'));
     } else if (activeTab === 'registros') {
-      content += card('Registros de asistencia', '<div class="toolbar"><span class="field-hint">' + records.length + ' movimientos registrados</span><button type="button" class="btn small secondary" data-action="export-csv">Exportar CSV</button></div>' + (records.length ? '<div class="record-list">' + records.map(r => recordRow(r, true)).join('') + '</div>' : empty('No hay registros todavía.')));
+      content += card('Registros de asistencia', '<div class="toolbar"><span class="field-hint">' + records.length + ' movimientos registrados</span><button type="button" class="btn small primary" data-action="export-pdf">Descargar reporte PDF</button></div>' + (records.length ? '<div class="record-list">' + records.map(r => recordRow(r, true)).join('') + '</div>' : empty('No hay registros todavía.')));
       content += card('Integridad de datos', '<div class="security-status"><span class="security-icon">✓</span><div><b>Historial de solo inserción</b><p>Los movimientos se agregan como eventos independientes. La interfaz no ofrece opciones para editarlos o eliminarlos.</p></div></div>');
     } else if (activeTab === 'aclaraciones') {
       content += card('Bandeja de aclaraciones', clarifications.length ? '<div class="record-list">' + clarifications.map(c => clarificationRow(c, true)).join('') + '</div>' : empty('No hay aclaraciones recibidas.'));
@@ -195,6 +195,132 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function canvasToJpeg(canvas) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob(blob => {
+        if (!blob) return reject(new Error('No se pudo crear la página del PDF.'));
+        blob.arrayBuffer().then(buffer => resolve(new Uint8Array(buffer))).catch(reject);
+      }, 'image/jpeg', 0.94);
+    });
+  }
+
+  function pdfAscii(value) {
+    return new TextEncoder().encode(value);
+  }
+
+  function makeImagePdf(images, pixelWidth, pixelHeight) {
+    const parts = [];
+    let offset = 0;
+    const offsets = [];
+    const append = bytes => { parts.push(bytes); offset += bytes.length; };
+    const text = value => append(pdfAscii(value));
+    text('%PDF-1.4\n%ASISTIA\n');
+    const objectCount = 2 + images.length * 3;
+    offsets[1] = offset;
+    text('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+    offsets[2] = offset;
+    const kids = images.map((_,i) => (3 + i*3) + ' 0 R').join(' ');
+    text('2 0 obj\n<< /Type /Pages /Kids [' + kids + '] /Count ' + images.length + ' >>\nendobj\n');
+    images.forEach((jpeg,i) => {
+      const pageId = 3 + i*3;
+      const imageId = pageId + 1;
+      const contentId = pageId + 2;
+      offsets[pageId] = offset;
+      text(pageId + ' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 ' + imageId + ' 0 R >> >> /Contents ' + contentId + ' 0 R >>\nendobj\n');
+      offsets[imageId] = offset;
+      text(imageId + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + pixelWidth + ' /Height ' + pixelHeight + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpeg.length + ' >>\nstream\n');
+      append(jpeg);
+      text('\nendstream\nendobj\n');
+      const stream = pdfAscii('q\n595.28 0 0 841.89 0 0 cm\n/Im0 Do\nQ\n');
+      offsets[contentId] = offset;
+      text(contentId + ' 0 obj\n<< /Length ' + stream.length + ' >>\nstream\n');
+      append(stream);
+      text('endstream\nendobj\n');
+    });
+    const xrefOffset = offset;
+    text('xref\n0 ' + (objectCount + 1) + '\n0000000000 65535 f \n');
+    for (let i=1;i<=objectCount;i++) text(String(offsets[i]).padStart(10,'0') + ' 00000 n \n');
+    text('trailer\n<< /Size ' + (objectCount + 1) + ' /Root 1 0 R >>\nstartxref\n' + xrefOffset + '\n%%EOF');
+    return new Blob(parts, { type:'application/pdf' });
+  }
+
+  function drawReportPage(records, company, pageIndex, pageCount, summary) {
+    const W=1240,H=1754,canvas=document.createElement('canvas');
+    canvas.width=W; canvas.height=H;
+    const ctx=canvas.getContext('2d',{alpha:false});
+    ctx.fillStyle='#f1f5f9'; ctx.fillRect(0,0,W,H);
+    const bg=ctx.createLinearGradient(0,0,W,320);
+    bg.addColorStop(0,'#071a2d'); bg.addColorStop(.6,'#103b59'); bg.addColorStop(1,'#087c86');
+    ctx.fillStyle=bg; ctx.fillRect(0,0,W,300);
+    ctx.fillStyle='rgba(255,255,255,.08)'; ctx.beginPath(); ctx.arc(1120,20,250,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#0c2d48'; ctx.fillRect(58,54,72,72);
+    ctx.strokeStyle='#5de0e1'; ctx.lineWidth=5; ctx.strokeRect(58,54,72,72);
+    ctx.fillStyle='#f5fbff'; ctx.font='900 43px Arial'; ctx.fillText('A',78,106);
+    ctx.fillStyle='#59d8df'; ctx.font='900 17px Arial'; ctx.fillText('.',106,110);
+    ctx.fillStyle='#fff'; ctx.font='800 27px Arial'; ctx.fillText('ASISTIA',151,83);
+    ctx.fillStyle='#b9d4e3'; ctx.font='700 13px Arial'; ctx.fillText('CONTROL DE ASISTENCIA',153,108);
+    ctx.fillStyle='#fff'; ctx.font='800 39px Arial'; ctx.fillText('REPORTE DE ASISTENCIA',58,190);
+    ctx.fillStyle='#d1e3ed'; ctx.font='18px Arial'; ctx.fillText(company||'Mi empresa',60,229);
+    ctx.textAlign='right'; ctx.font='14px Arial'; ctx.fillText('EMITIDO '+fmtDateTime(new Date().toISOString()),1180,75);
+    ctx.fillText('PÁGINA '+(pageIndex+1)+' DE '+pageCount,1180,101); ctx.textAlign='left';
+
+    const metricY=260,metricW=355,metricH=80,gap=22;
+    const metrics=[['MOVIMIENTOS',String(summary.total)],['EMPLEADOS',String(summary.people)],['PERIODO',summary.period||'Sin registros']];
+    metrics.forEach((m,i)=>{
+      const x=58+i*(metricW+gap);
+      ctx.fillStyle='#fff'; ctx.fillRect(x,metricY,metricW,metricH);
+      ctx.strokeStyle='#dce5ec'; ctx.lineWidth=1; ctx.strokeRect(x,metricY,metricW,metricH);
+      ctx.fillStyle='#678095'; ctx.font='700 12px Arial'; ctx.fillText(m[0],x+18,metricY+27);
+      ctx.fillStyle='#102c46'; ctx.font=i===2?'700 18px Arial':'800 30px Arial'; ctx.fillText(m[1],x+18,metricY+60);
+    });
+
+    const top=382,left=58,widths=[132,144,298,196,226,128];
+    const labels=['FOLIO','NÚMERO','EMPLEADO','MOVIMIENTO','FECHA Y HORA','DÍA'];
+    ctx.fillStyle='#102c46'; ctx.fillRect(left,top,W-left*2,53);
+    let xx=left;
+    labels.forEach((label,i)=>{ctx.fillStyle='#d8edf5';ctx.font='800 12px Arial';ctx.fillText(label,xx+12,top+32);xx+=widths[i];});
+    const rowH=48;
+    records.forEach((r,index)=>{
+      const y=top+53+index*rowH;
+      ctx.fillStyle=index%2===0?'#fff':'#eaf0f5'; ctx.fillRect(left,y,W-left*2,rowH);
+      ctx.strokeStyle='#dce5ec';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(left,y+rowH);ctx.lineTo(W-left,y+rowH);ctx.stroke();
+      const values=[String(r.id||'').slice(0,12),r.employeeNo||'',r.employeeName||'',TYPES[r.type]||r.type,fmtDateTime(r.createdAt),r.day||''];
+      let x=left;
+      values.forEach((value,col)=>{
+        const max=widths[col]-22;
+        ctx.save();ctx.beginPath();ctx.rect(x+10,y+5,widths[col]-17,rowH-10);ctx.clip();
+        ctx.fillStyle=col===3?'#0c6579':'#243e53';
+        ctx.font=col===2?'600 13px Arial':'13px Arial';
+        let display=String(value);
+        while(display.length>3&&ctx.measureText(display).width>max)display=display.slice(0,-2)+'…';
+        ctx.fillText(display,x+12,y+29);ctx.restore();x+=widths[col];
+      });
+    });
+    if(!records.length){ctx.fillStyle='#506b80';ctx.font='18px Arial';ctx.textAlign='center';ctx.fillText('No hay movimientos de asistencia para mostrar.',W/2,top+125);ctx.textAlign='left';}
+    const footerY=1660;
+    ctx.strokeStyle='#ccd8e1';ctx.beginPath();ctx.moveTo(58,footerY);ctx.lineTo(W-58,footerY);ctx.stroke();
+    ctx.fillStyle='#536d80';ctx.font='13px Arial';ctx.fillText('Documento emitido por ASISTIA Móvil · Registro local de asistencia',58,footerY+30);
+    ctx.textAlign='right';ctx.fillText('COPIA DE CONSULTA · CONTENIDO NO EDITABLE',W-58,footerY+30);ctx.textAlign='left';
+    ctx.fillStyle='#91a5b5';ctx.font='11px Arial';ctx.fillText('La hora mostrada depende del reloj del dispositivo que realizó el registro.',58,footerY+54);
+    return canvas;
+  }
+
+  async function exportAttendancePDF() {
+    const [records,employees,cfg]=await Promise.all([C.allRecords(),C.employees(),C.settings()]);
+    const sorted=records.slice().sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+    const people=new Set(sorted.map(r=>r.employeeId)).size;
+    const period=sorted.length?fmtDate(sorted[0].createdAt)+' – '+fmtDate(sorted[sorted.length-1].createdAt):'Sin registros';
+    const summary={total:sorted.length,people,period};
+    const rowsPerPage=23,pageCount=Math.max(1,Math.ceil(sorted.length/rowsPerPage)),images=[];
+    for(let page=0;page<pageCount;page++){
+      const canvas=drawReportPage(sorted.slice(page*rowsPerPage,(page+1)*rowsPerPage),cfg?.companyName||'Mi empresa',page,pageCount,summary);
+      images.push(await canvasToJpeg(canvas));
+    }
+    const pdf=makeImagePdf(images,1240,1754);
+    download('ASISTIA-reporte-asistencia-'+C.localDay()+'.pdf',pdf);
+    notify('Reporte PDF no editable generado correctamente.','success');
+  }
+
   root.addEventListener('click', async ev => {
     scheduleAutoLock();
     const tab = ev.target.closest('[data-tab]');
@@ -213,8 +339,10 @@
         if (action.dataset.action === 'logout') { session = null; activeTab = 'inicio'; clearTimeout(idleTimer); clearInterval(window.__asistiaClock); return render(); }
         if (action.dataset.action === 'admin-login') return adminLoginDialog();
         if (action.dataset.action === 'register-biometric') {
-          await C.registerBiometric(session.employee.id);
-          notify('Biometría de este dispositivo configurada.', 'success'); return render();
+          const pin = await ask('Confirmar identidad', 'Introduce tu PIN personal. El teléfono solicitará Face ID, huella o Windows Hello para asociar la credencial a tu cuenta.', 'password', 'PIN personal');
+          if (pin === null) return;
+          await C.registerBiometric(session.employee.id, pin);
+          notify('Credencial biométrica registrada para tu cuenta.', 'success'); return render();
         }
         if (action.dataset.action === 'remove-own-biometric') {
           const adminPin = await ask('Desactivar biometría', 'El administrador debe confirmar esta acción con su PIN.', 'password', 'PIN de administrador');
@@ -223,10 +351,8 @@
           notify('La credencial biométrica de este dispositivo fue desactivada.', 'success');
           return render();
         }
-        if (action.dataset.action === 'export-csv') {
-          const rows = await C.allRecords();
-          const csv = ['Folio,Numero empleado,Nombre,Movimiento,Fecha y hora local,Día', ...rows.map(r => [r.id,r.employeeNo,r.employeeName,TYPES[r.type],fmtDateTime(r.createdAt),r.day].map(v => '"' + String(v).replace(/"/g,'""') + '"').join(','))].join(String.fromCharCode(13,10));
-          download('ASISTIA-registros-' + C.localDay() + '.csv', new Blob(['\ufeff' + csv], { type:'text/csv;charset=utf-8' }));
+        if (action.dataset.action === 'export-pdf') {
+          await exportAttendancePDF();
           return;
         }
       } catch (e) { return notify(e.message || 'No se pudo completar la operación.', 'error'); }
@@ -240,6 +366,17 @@
         if (empAction.dataset.employeeAction === 'toggle') {
           await C.setEmployeeActive(empAction.dataset.id, empAction.dataset.active !== 'true', adminPin);
           notify('Estado del empleado actualizado.', 'success'); return render();
+        }
+        if (empAction.dataset.employeeAction === 'register-biometric') {
+          const employee = (await C.employees()).find(e => e.id === empAction.dataset.id);
+          const employeePin = await ask('Verificación del empleado', 'Pide a ' + (employee?.name || 'el empleado') + ' que introduzca su PIN personal y confirme con el autenticador biométrico del teléfono.', 'password', 'PIN del empleado');
+          if (employeePin === null) return;
+          await C.registerBiometric(empAction.dataset.id, employeePin);
+          notify('Credencial biométrica asociada a la cuenta del empleado.', 'success'); return render();
+        }
+        if (empAction.dataset.employeeAction === 'remove-biometric') {
+          await C.removeBiometric(empAction.dataset.id, adminPin);
+          notify('Credencial biométrica retirada.', 'success'); return render();
         }
         if (empAction.dataset.employeeAction === 'reset-pin') {
           const pin = await ask('Restablecer PIN', 'Define un PIN nuevo de seis dígitos para el empleado.', 'password', 'Nuevo PIN');
