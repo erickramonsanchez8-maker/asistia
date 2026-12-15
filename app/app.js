@@ -4,7 +4,18 @@
   const root = document.getElementById('app');
   let session = null;
   let activeTab = 'inicio';
-  let toastTimer = null;\n  let idleTimer = null;\n\n  function scheduleAutoLock(ms) {\n    clearTimeout(idleTimer);\n    if (!session) return;\n    const delay = ms || (session.role === 'employee' ? 60000 : 120000);\n    idleTimer = setTimeout(() => {\n      session = null; activeTab = 'inicio'; clearInterval(window.__asistiaClock);\n      render().then(() => notify('Sesión cerrada automáticamente por inactividad.', 'warning'));\n    }, delay);\n  }
+  let toastTimer = null;
+  let idleTimer = null;
+
+  function scheduleAutoLock(ms) {
+    clearTimeout(idleTimer);
+    if (!session) return;
+    const delay = ms || (session.role === 'employee' ? 60000 : 120000);
+    idleTimer = setTimeout(() => {
+      session = null; activeTab = 'inicio'; clearInterval(window.__asistiaClock);
+      render().then(() => notify('Sesión cerrada automáticamente por inactividad.', 'warning'));
+    }, delay);
+  }
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]));
   const fmtTime = value => new Intl.DateTimeFormat('es-MX', { hour:'2-digit', minute:'2-digit' }).format(new Date(value));
@@ -213,7 +224,8 @@
         }
         if (action.dataset.action === 'export-csv') {
           const rows = await C.allRecords();
-          const csv = ['Folio,Numero empleado,Nombre,Movimiento,Fecha y hora local,Día', ...rows.map(r => [r.id,r.employeeNo,r.employeeName,TYPES[r.type],fmtDateTime(r.createdAt),r.day].map(v => '"' + String(v).replace(/"/g,'""') + '"').join(','))].join('\r\n');
+          const csv = ['Folio,Numero empleado,Nombre,Movimiento,Fecha y hora local,Día', ...rows.map(r => [r.id,r.employeeNo,r.employeeName,TYPES[r.type],fmtDateTime(r.createdAt),r.day].map(v => '"' + String(v).replace(/"/g,'""') + '"').join(','))].join('\r
+');
           download('ASISTIA-registros-' + C.localDay() + '.csv', new Blob(['\ufeff' + csv], { type:'text/csv;charset=utf-8' }));
           return;
         }
