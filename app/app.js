@@ -85,7 +85,7 @@
     const pin = await ask('Acceso administrativo', 'Introduce el PIN de 6 dígitos del administrador.', 'password', 'PIN de administrador');
     if (pin === null) return;
     if (!(await C.loginAdmin(pin))) return notify('PIN administrativo incorrecto.', 'error');
-    session = { role:'admin' }; activeTab = 'inicio'; render();
+    session = { role:'admin' }; activeTab = 'inicio'; await render(); scheduleAutoLock();
   }
 
   async function renderEmployee() {
@@ -259,7 +259,7 @@
         if (pin !== form.querySelector('#admin-pin-2').value) throw new Error('Los PIN no coinciden.');
         await C.setup(form.querySelector('#company').value, pin);
         notify('Espacio de trabajo creado. Ahora registra a tu equipo.', 'success');
-        session = { role:'admin' }; activeTab = 'empleados'; return render();
+        session = { role:'admin' }; activeTab = 'empleados'; await render(); scheduleAutoLock(); return;
       }
       if (form.id === 'employee-login') {
         const no = form.querySelector('#employee-no').value;
@@ -284,7 +284,7 @@
         const a = form.querySelector('#new-pin').value, b = form.querySelector('#new-pin-2').value;
         if (a !== b) throw new Error('Los PIN nuevos no coinciden.');
         await C.changeEmployeePin(session.employee.id, form.querySelector('#old-pin').value, a);
-        notify('PIN actualizado. Vuelve a iniciar sesión.', 'success'); session = null; return render();
+        notify('PIN actualizado. Vuelve a iniciar sesión.', 'success'); session = null; clearTimeout(idleTimer); return render();
       }
       if (form.id === 'backup-form') {
         const backup = await C.backup(form.querySelector('#backup-pass').value);
@@ -296,7 +296,7 @@
         if (!file) throw new Error('Selecciona un archivo de respaldo.');
         if (!confirm('Esto reemplazará todos los datos de ASISTIA en este teléfono. ¿Deseas continuar?')) return;
         await C.restoreBackup(await file.text(), form.querySelector('#restore-pass').value, form.querySelector('#restore-admin-pin').value);
-        notify('Respaldo restaurado. La sesión se cerrará.', 'success'); session = null; activeTab = 'inicio'; return render();
+        notify('Respaldo restaurado. La sesión se cerrará.', 'success'); session = null; clearTimeout(idleTimer); activeTab = 'inicio'; return render();
       }
       if (form.id === 'change-admin-pin') {
         const a = form.querySelector('#admin-new-pin').value, b = form.querySelector('#admin-new-pin-2').value;
