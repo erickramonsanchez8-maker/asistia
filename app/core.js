@@ -59,8 +59,9 @@
     const db = await openDB();
     try {
       const tx = db.transaction(store, 'readwrite');
-      const result = await requestResult(tx.objectStore(store).put(value));
-      await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+      const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+      const request = requestResult(tx.objectStore(store).put(value));
+      const [result] = await Promise.all([request, done]);
       return result;
     } finally { db.close(); }
   }
@@ -69,8 +70,9 @@
     const db = await openDB();
     try {
       const tx = db.transaction(store, 'readwrite');
-      const result = await requestResult(tx.objectStore(store).add(value));
-      await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+      const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+      const request = requestResult(tx.objectStore(store).add(value));
+      const [result] = await Promise.all([request, done]);
       return result;
     } finally { db.close(); }
   }
@@ -79,8 +81,9 @@
     const db = await openDB();
     try {
       const tx = db.transaction(store, 'readwrite');
+      const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
       tx.objectStore(store).delete(key);
-      await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+      await done;
     } finally { db.close(); }
   }
 
@@ -222,14 +225,34 @@
   async function recordAttendance(employeeId, type) {
     const employee = await get('employees', employeeId);
     if (!employee || !employee.active) throw new Error('Empleado inactivo o no encontrado.');
-    const current = await getDailyRecords(employeeId);
-    if (!nextActions(current).includes(type)) throw new Error('Ese movimiento no corresponde al estado actual de la jornada.');
+    const day = localDay();
     const record = {
       id: uuid(), employeeId, employeeNo: employee.employeeNo, employeeName: employee.name,
-      type, day: localDay(), createdAt: new Date().toISOString(),
+      type, day, createdAt: new Date().toISOString(),
       device: 'ASISTIA Móvil', immutable: true
     };
-    await add('records', record);
+    const db = await openDB();
+    try {
+      const tx = db.transaction('records', 'readwrite');
+      let validationError = null;
+      const done = new Promise((resolve, reject) => {
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(validationError || tx.error);
+        tx.onabort = () => reject(validationError || tx.error || new Error('No se pudo guardar el movimiento.'));
+      });
+      const request = tx.objectStore('records').index('day').getAll(day);
+      request.onsuccess = () => {
+        const current = request.result.filter(r => r.employeeId === employeeId).sort((a,b) => a.createdAt.localeCompare(b.createdAt));
+        if (!nextActions(current).includes(type)) {
+          validationError = new Error('Ese movimiento no corresponde al estado actual de la jornada.');
+          tx.abort();
+          return;
+        }
+        tx.objectStore('records').add(record);
+      };
+      request.onerror = () => { validationError = request.error; tx.abort(); };
+      await done;
+    } finally { db.close(); }
     await logAudit('attendance_' + type, employee.employeeNo + ' · ' + record.createdAt, record.id);
     return record;
   }
@@ -335,7 +358,7 @@
     const authData = att.get('authData');
     if (!(authData instanceof Uint8Array) || authData.length < 55) throw new Error('No se pudo leer la credencial del dispositivo.');
     const flags = authData[32];
-    if (!(flags & 0x01) || !(flags & 0x40)) throw new Error('El dispositivo no confirmó una credencial biométrica verificable.');
+    if (!(flags & 0x01) || !(flags & 0x04) || !(flags & 0x40)) throw new Error('El dispositivo no confirmó verificación biométrica del usuario.');
     const idLength = (authData[53] << 8) | authData[54];
     const credId = authData.slice(55, 55 + idLength);
     const cose = cborDecode(authData.slice(55 + idLength));
