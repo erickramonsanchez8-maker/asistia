@@ -6,6 +6,7 @@
   let activeTab = 'inicio';
   let toastTimer = null;
   let idleTimer = null;
+  let activeFaceAbort = null;
 
   function scheduleAutoLock(ms) {
     clearTimeout(idleTimer);
@@ -99,10 +100,12 @@
       const cancel=dialog.querySelector('#face-cancel'),consent=dialog.querySelector('#face-consent');
       const finish=(error,value)=>{
         if(done)return; done=true;
+        activeFaceAbort = null;
         if(stream)stream.getTracks().forEach(track=>track.stop());
         try{if(dialog.open)dialog.close();}catch{}
         dialog.remove(); if(error)reject(error);else resolve(value);
       };
+      activeFaceAbort = () => finish(new Error('La cámara se cerró al salir de ASISTIA.'));
       cancel.addEventListener('click',()=>finish(new Error('Proceso de reconocimiento facial cancelado.')));
       dialog.addEventListener('cancel',ev=>{ev.preventDefault();finish(new Error('Proceso de reconocimiento facial cancelado.'));});
       if(consent)consent.addEventListener('change',()=>{start.disabled=!consent.checked;});
@@ -550,6 +553,7 @@
 
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
+    if (document.hidden && activeFaceAbort) activeFaceAbort();
     if (document.hidden && session) {
       hiddenAt = Date.now();
       clearTimeout(idleTimer);
