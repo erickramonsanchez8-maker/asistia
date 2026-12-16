@@ -35,7 +35,7 @@ Desde **Registros**, selecciona **Descargar reporte PDF**. El documento incluye 
 - En **Personal**, el administrador selecciona **Registrar rostro**. El trabajador introduce personalmente su PIN, acepta el aviso y completa cuatro capturas con pequeñas variaciones de orientación.
 - El acceso facial solicita el número de empleado y compara una muestra nueva únicamente contra la plantilla de ese trabajador (comparación 1:1).
 - La cámara y los modelos procesan imágenes dentro del navegador del teléfono. ASISTIA no guarda fotografías ni vídeo; sí conserva una plantilla matemática facial de 128 valores por muestra, que es dato biométrico sensible y permanece en IndexedDB de ese dispositivo.
-- El motor y los pesos del modelo se descargan desde jsDelivr la primera vez. Las imágenes del trabajador no se envían a ese CDN.
+- La librería JavaScript y los pesos del modelo se cargan desde jsDelivr. Las capturas de cámara se procesan dentro del navegador; el flujo de ASISTIA no envía fotos ni vídeo al CDN. La primera carga requiere conexión. Como la librería se ejecuta en la página, se depende de la integridad del proveedor externo; no se debe usar esta versión para entornos de seguridad crítica.
 - El trabajador puede retirar su plantilla desde **Seguridad** con su PIN. El administrador puede retirarla desde **Personal** con el PIN administrativo. Cambiar o restablecer el PIN también elimina la plantilla.
 - Esta versión no implementa detección certificada de vida. Una fotografía o pantalla podría engañar al reconocimiento; no debe usarse como única prueba de identidad laboral. El PIN sigue disponible como alternativa.
 - La precisión depende de la cámara, iluminación, encuadre y condiciones reales. Antes de usarla para asistencia, prueba altas y accesos de todos los empleados en el teléfono definitivo.
@@ -54,7 +54,7 @@ Desde **Registros**, selecciona **Descargar reporte PDF**. El documento incluye 
 
 ## Validaciones antes de uso productivo
 
-Probar en el teléfono real: configuración inicial, altas, PIN incorrecto, entrada/salida, pausas, cierre de jornada, aclaraciones, inactividad, permisos de cámara, alta de cuatro muestras faciales, coincidencia del empleado correcto, rechazo de un rostro distinto, retirada de la plantilla, exportación/restauración del respaldo y pérdida de almacenamiento. Usa datos ficticios hasta validar esos casos.
+Probar en el teléfono real: configuración inicial, altas, PIN incorrecto, entrada/salida, pausas, cierre de jornada, aclaraciones, inactividad, permisos de cámara, cierre de cámara al mandar la app al segundo plano, alta de cuatro muestras faciales, coincidencia del empleado correcto, rechazo de un rostro distinto, retirada de la plantilla, exportación/restauración del respaldo y pérdida de almacenamiento. Usa datos ficticios hasta validar esos casos.
 
 ## Archivos
 
