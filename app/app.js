@@ -42,7 +42,7 @@
       ? [['inicio','Resumen'],['empleados','Personal'],['registros','Registros'],['aclaraciones','Aclaraciones'],['ajustes','Ajustes']]
       : [['inicio','Mi jornada'],['registros','Mis registros'],['seguridad','Seguridad']];
     root.innerHTML = '<div class="app-shell">' +
-      '<header class="topbar"><div class="brand-lockup"><div class="brand-mark">A<span>.</span></div><div><div class="brand-name">ASISTIA</div><div class="brand-sub">' + (isAdmin ? 'PANEL ADMINISTRATIVO' : 'CONTROL DE ASISTENCIA') + '</div></div></div>' +
+      '<header class="topbar"><div class="brand-lockup"><div class="brand-logo" role="img" aria-label="ASISTIA Modern Software Solutions"></div><div class="brand-caption">' + (isAdmin ? 'PANEL ADMINISTRATIVO' : 'CONTROL DE ASISTENCIA') + '</div></div>' +
       '<div class="top-actions"><span class="local-pill"><i></i> LOCAL</span><button class="icon-btn" type="button" data-action="logout" aria-label="Cerrar sesión" title="Cerrar sesión">↗</button></div></header>' +
       (title ? '<div class="page-heading"><div class="eyebrow">ASISTIA MÓVIL</div><h1>' + title + '</h1></div>' : '') +
       '<main class="main-content">' + content + '</main>' +
@@ -50,7 +50,7 @@
       '<footer class="footnote">ASISTIA · Tus datos permanecen en este dispositivo</footer></div>';
   }
   function gate(content, title='ASISTIA', intro='Control de asistencia') {
-    root.innerHTML = '<div class="gate-wrap"><div class="gate-brand"><div class="brand-mark large">A<span>.</span></div><div class="brand-name">ASISTIA</div><div class="brand-sub">CONTROL DE ASISTENCIA</div></div>' +
+    root.innerHTML = '<div class="gate-wrap"><div class="gate-brand"><div class="brand-logo gate-logo" role="img" aria-label="ASISTIA Modern Software Solutions"></div><div class="brand-sub">CONTROL DE ASISTENCIA</div></div>' +
       '<section class="gate-card"><div class="eyebrow">ASISTIA MÓVIL</div><h1>' + title + '</h1><p class="muted">' + intro + '</p>' + content + '</section>' +
       '<p class="gate-foot"><span class="secure-dot"></span> Datos locales · Sin GPS · Sin servidor</p></div>';
   }
@@ -65,6 +65,93 @@
     if (!session) return renderLogin();
     if (session.role === 'employee') return renderEmployee();
     return renderAdmin();
+  }
+
+  let faceModelsPromise = null;
+  const FACE_MODEL_URL = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
+
+  async function loadFaceModels() {
+    if (!window.faceapi) throw new Error('No se pudo cargar el motor facial. Revisa tu conexión e inténtalo otra vez.');
+    if (!faceModelsPromise) {
+      faceModelsPromise = Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(FACE_MODEL_URL),
+        faceapi.nets.faceLandmark68Net.loadFromUri(FACE_MODEL_URL),
+        faceapi.nets.faceRecognitionNet.loadFromUri(FACE_MODEL_URL)
+      ]).catch(error => { faceModelsPromise = null; throw error; });
+    }
+    await faceModelsPromise;
+  }
+
+  function openFaceCamera(mode) {
+    const enrolling = mode === 'enroll';
+    return new Promise((resolve, reject) => {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'app-dialog face-dialog';
+      dialog.innerHTML = '<div class="face-dialog-head"><div class="eyebrow">ASISTIA · RECONOCIMIENTO FACIAL</div><h2>' + (enrolling ? 'Registrar rostro' : 'Verificar identidad') + '</h2><p>' + (enrolling ? 'Toma cuatro muestras con pequeños cambios de orientación.' : 'Coloca tu rostro frente a la cámara y captura una muestra.') + '</p></div>' +
+        '<div class="face-video-wrap"><video id="face-video" autoplay muted playsinline></video><div class="face-frame"></div></div>' +
+        (enrolling ? '<label class="face-consent"><input id="face-consent" type="checkbox"><span>Confirmo que el trabajador fue informado y acepta registrar su plantilla facial para el control de asistencia en este teléfono.</span></label>' : '') +
+        '<p id="face-status" class="face-status">Primero activa la cámara. El vídeo se procesa localmente y no se guarda.</p>' +
+        '<div class="dialog-actions face-actions"><button id="face-cancel" class="btn secondary" type="button">Cancelar</button><button id="face-start" class="btn primary" type="button" ' + (enrolling ? 'disabled' : '') + '>Activar cámara</button><button id="face-capture" class="btn biometric" type="button" disabled hidden>' + (enrolling ? 'Capturar muestra 1 de 4' : 'Capturar rostro') + '</button></div>';
+      document.body.appendChild(dialog);
+      let stream = null, done = false, samples = [];
+      const video=dialog.querySelector('#face-video'),status=dialog.querySelector('#face-status');
+      const start=dialog.querySelector('#face-start'),capture=dialog.querySelector('#face-capture');
+      const cancel=dialog.querySelector('#face-cancel'),consent=dialog.querySelector('#face-consent');
+      const finish=(error,value)=>{
+        if(done)return; done=true;
+        if(stream)stream.getTracks().forEach(track=>track.stop());
+        try{if(dialog.open)dialog.close();}catch{}
+        dialog.remove(); if(error)reject(error);else resolve(value);
+      };
+      cancel.addEventListener('click',()=>finish(new Error('Proceso de reconocimiento facial cancelado.')));
+      dialog.addEventListener('cancel',ev=>{ev.preventDefault();finish(new Error('Proceso de reconocimiento facial cancelado.'));});
+      if(consent)consent.addEventListener('change',()=>{start.disabled=!consent.checked;});
+      start.addEventListener('click',async()=>{
+        start.disabled=true;status.textContent='Solicitando permiso de cámara…';
+        try{
+          if(!navigator.mediaDevices?.getUserMedia)throw new Error('Este navegador no permite usar la cámara. Abre ASISTIA desde Safari o Chrome actualizado mediante HTTPS.');
+          stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480}}});
+          video.srcObject=stream;await video.play();
+          status.textContent='Cargando modelos faciales. La primera carga puede tardar un poco…';
+          await loadFaceModels();
+          status.textContent=enrolling?'Muestra 1 de 4: mira de frente a la cámara.':'Alinea tu rostro dentro del marco y pulsa capturar.';
+          start.hidden=true;capture.hidden=false;capture.disabled=false;
+        }catch(error){
+          if(stream){stream.getTracks().forEach(track=>track.stop());stream=null;}
+          status.textContent=error.message||'No se pudo iniciar la cámara.';start.disabled=false;
+        }
+      });
+      capture.addEventListener('click',async()=>{
+        capture.disabled=true;status.textContent='Analizando el rostro…';
+        try{
+          const detections=await faceapi.detectAllFaces(video,new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:0.48})).withFaceLandmarks().withFaceDescriptors();
+          if(detections.length!==1){
+            status.textContent=detections.length===0?'No detecté un rostro. Acércate un poco y busca mejor iluminación.':'Debe aparecer una sola persona frente a la cámara.';
+            capture.disabled=false;return;
+          }
+          const descriptor=Array.from(detections[0].descriptor);
+          if(enrolling){
+            if(samples.length&&faceVectorDistance(samples[0],descriptor)>0.58){
+              status.textContent='Las muestras no parecen corresponder al mismo rostro. Vuelve a iniciar el registro.';
+              samples=[];capture.textContent='Capturar muestra 1 de 4';capture.disabled=false;return;
+            }
+            samples.push(descriptor);
+            if(samples.length<4){
+              const prompts=['Mira de frente a la cámara.','Gira ligeramente el rostro a la izquierda.','Gira ligeramente el rostro a la derecha.'];
+              status.textContent='Muestra '+(samples.length+1)+' de 4: '+prompts[samples.length-1];
+              capture.textContent='Capturar muestra '+(samples.length+1)+' de 4';capture.disabled=false;return;
+            }
+            finish(null,samples);
+          }else finish(null,[descriptor]);
+        }catch(error){status.textContent=error.message||'No se pudo analizar el rostro.';capture.disabled=false;}
+      });
+      if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
+    });
+  }
+
+  function faceVectorDistance(a,b){
+    if(!Array.isArray(a)||!Array.isArray(b)||a.length!==128||b.length!==128)return Infinity;
+    let sum=0;for(let i=0;i<128;i++){const d=a[i]-b[i];sum+=d*d;}return Math.sqrt(sum);
   }
 
   async function renderSetup() {
@@ -82,14 +169,14 @@
       '<form id="employee-login" class="form-stack">' +
       field('Número de empleado', 'employee-no', 'text', 'Ej. EMP001', 'maxlength="20" autocomplete="username" autocapitalize="characters" required') +
       field('PIN personal', 'employee-pin', 'password', '6 dígitos', 'inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="current-password" required') +
-      '<button class="btn primary full" type="submit">Entrar a mi jornada <span>→</span></button></form>' +
+      '<button class="btn primary full" type="submit">Entrar con PIN <span>→</span></button></form>' +
       '<div class="or-line"><span>o</span></div>' +
-      '<form id="biometric-login" class="form-stack">' +
-      field('Número de empleado', 'biometric-no', 'text', 'Ej. EMP001', 'maxlength="20" autocomplete="username" autocapitalize="characters" required') +
-      '<button class="btn biometric full" type="submit"><span>◉</span> Desbloquear con biometría</button>' +
-      '<p class="field-hint">Usa Face ID, huella o Windows Hello cuando el dispositivo lo admita y el empleado haya registrado una credencial.</p></form>' +
+      '<form id="face-login" class="form-stack">' +
+      field('Número de empleado', 'face-employee-no', 'text', 'Ej. EMP001', 'maxlength="20" autocomplete="username" autocapitalize="characters" required') +
+      '<button class="btn biometric full" type="submit"><span>◎</span> Reconocer mi rostro</button>' +
+      '<p class="field-hint">Se compara tu rostro con la plantilla vinculada a tu número de empleado. El PIN siempre queda disponible como alternativa.</p></form>' +
       '<button class="text-button" type="button" data-action="admin-login">Acceso de administrador</button>' +
-      '<p class="privacy-line">La biometría se procesa en el dispositivo. ASISTIA no recibe ni almacena tu rostro o huella.</p>', 'Bienvenido', 'Inicia sesión con tus datos de empleado.');
+      '<p class="privacy-line">Las imágenes de cámara se procesan en este teléfono. Sólo se guarda una plantilla matemática local; no se suben fotos ni vídeo.</p>', 'Bienvenido', 'Inicia sesión con tu PIN o con reconocimiento facial.');
   }
 
   async function adminLoginDialog() {
@@ -117,10 +204,10 @@
       content += card('Historial de asistencia', recent.length ? '<div class="record-list">' + recent.map(r => recordRow(r, false)).join('') + '</div>' : empty('Aún no tienes registros.'));
       content += card('Mis aclaraciones', clarifications.length ? '<div class="record-list">' + clarifications.map(c => clarificationRow(c)).join('') + '</div>' : empty('No has enviado aclaraciones.'));
     } else if (activeTab === 'seguridad') {
-      const hasBio = !!(await C.employees()).find(x => x.id === e.id)?.hasBiometric;
-      content += card('Seguridad de la cuenta', '<div class="security-status"><span class="security-icon">⌑</span><div><b>' + (hasBio ? 'Biometría configurada' : 'Biometría no configurada') + '</b><p>' + (hasBio ? 'Este dispositivo tiene una credencial de autenticación asociada a tu cuenta.' : 'Puedes registrar Face ID, huella o Windows Hello en este dispositivo.') + '</p></div></div>' +
-        '<button class="btn ' + (hasBio ? 'secondary' : 'primary') + ' full" type="button" data-action="' + (hasBio ? 'remove-own-biometric' : 'register-biometric') + '">' + (hasBio ? 'Quitar biometría de este dispositivo' : 'Configurar biometría') + '</button>' +
-        '<div class="notice warning"><b>Teléfono compartido:</b> Face ID o huella confirma a la persona autorizada por el sistema del teléfono; no compara automáticamente el rostro con el empleado registrado. En un teléfono compartido, una misma biometría del equipo no identifica a cada trabajador.</div>') ;
+      const hasFace = !!(await C.employees()).find(x => x.id === e.id)?.hasFaceRecognition;
+      content += card('Seguridad de la cuenta', '<div class="security-status"><span class="security-icon">◎</span><div><b>' + (hasFace ? 'Reconocimiento facial activo' : 'Reconocimiento facial sin configurar') + '</b><p>' + (hasFace ? 'Tu plantilla facial está registrada localmente en este teléfono.' : 'Registra cuatro muestras de tu rostro para habilitar el acceso facial.') + '</p></div></div>' +
+        '<button class="btn ' + (hasFace ? 'secondary' : 'primary') + ' full" type="button" data-action="' + (hasFace ? 'remove-own-face' : 'register-face') + '">' + (hasFace ? 'Eliminar mi plantilla facial' : 'Registrar mi rostro') + '</button>' +
+        '<div class="notice warning"><b>Privacidad y límites:</b> el vídeo se procesa en este teléfono y no se almacena. Se conserva una plantilla matemática facial local. No hay detección certificada de vida: una fotografía o pantalla podría engañar al sistema. Conserva el PIN como alternativa y no uses el reconocimiento como única prueba de identidad laboral.</div>') ;
       content += card('Cambiar mi PIN', '<form id="change-employee-pin" class="form-stack compact">' + field('PIN actual','old-pin','password','6 dígitos','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required') + field('Nuevo PIN','new-pin','password','6 dígitos','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required') + field('Confirmar PIN','new-pin-2','password','Repite el nuevo PIN','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required') + '<button class="btn primary full" type="submit">Actualizar PIN</button></form>');
       content += card('Aclarar un registro', '<form id="clarification-form" class="form-stack compact"><label for="clar-record">Registro relacionado</label><select id="clar-record" required>' + recent.map(r => '<option value="' + esc(r.id) + '">' + TYPES[r.type] + ' · ' + fmtDateTime(r.createdAt) + '</option>').join('') + '</select>' + (recent.length ? '' : '<p class="field-hint">Primero necesitas tener un registro.</p>') + '<label for="clar-message">Descripción</label><textarea id="clar-message" rows="3" maxlength="700" placeholder="Explica qué ocurrió y qué necesitas aclarar..." required></textarea><button class="btn primary full" type="submit" ' + (!recent.length ? 'disabled' : '') + '>Enviar aclaración</button></form>');
     }
@@ -143,7 +230,7 @@
       content += '<div class="quick-grid"><button class="quick-card" data-tab="empleados" type="button"><span>♙</span><b>Administrar personal</b><small>Altas y accesos</small></button><button class="quick-card" data-tab="aclaraciones" type="button"><span>✎</span><b>Revisar aclaraciones</b><small>' + pending + ' pendientes</small></button></div>';
     } else if (activeTab === 'empleados') {
       content += card('Agregar empleado', '<form id="employee-form" class="form-stack compact">' + field('Número de empleado','new-employee-no','text','Ej. EMP001','maxlength="20" required autocapitalize="characters"') + field('Nombre completo','new-employee-name','text','Nombre y apellidos','maxlength="90" required') + field('PIN personal','new-employee-pin','password','6 dígitos','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required') + '<button class="btn primary full" type="submit">Registrar empleado</button></form>');
-      content += card('Directorio de personal', employees.length ? '<div class="employee-list">' + employees.map(e => '<div class="employee-row"><div class="avatar">' + esc(e.name.slice(0,1).toUpperCase()) + '</div><div class="employee-info"><b>' + esc(e.name) + '</b><small>' + esc(e.employeeNo) + ' · ' + (e.active ? 'Activo' : 'Inactivo') + '</small><small class="bio-label ' + (e.hasBiometric ? 'bio-ready' : '') + '">' + (e.hasBiometric ? '● Credencial biométrica registrada' : '○ Sin credencial biométrica') + '</small></div><span class="state-pill ' + (e.active ? 'ok' : 'off') + '">' + (e.active ? 'ACTIVO' : 'INACTIVO') + '</span><button class="btn small ' + (e.hasBiometric ? 'secondary' : 'biometric') + '" type="button" data-employee-action="' + (e.hasBiometric ? 'remove-biometric' : 'register-biometric') + '" data-id="' + esc(e.id) + '">' + (e.hasBiometric ? 'Retirar biometría' : 'Agregar biometría') + '</button><button class="mini-btn" type="button" data-employee-action="reset-pin" data-id="' + esc(e.id) + '" title="Restablecer PIN">•••</button><button class="mini-btn" type="button" data-employee-action="toggle" data-active="' + e.active + '" data-id="' + esc(e.id) + '" title="' + (e.active ? 'Desactivar' : 'Activar') + '">' + (e.active ? 'Ⅱ' : '▶') + '</button></div>').join('') + '</div><div class="notice warning"><b>Privacidad biométrica:</b> ASISTIA almacena una credencial criptográfica del dispositivo, nunca fotografías ni plantillas del rostro o huella. Cada alta requiere el PIN del empleado y la confirmación biométrica del teléfono.</div>' : empty('Aún no has agregado empleados.'));
+      content += card('Directorio de personal', employees.length ? '<div class="employee-list">' + employees.map(e => '<div class="employee-row"><div class="avatar">' + esc(e.name.slice(0,1).toUpperCase()) + '</div><div class="employee-info"><b>' + esc(e.name) + '</b><small>' + esc(e.employeeNo) + ' · ' + (e.active ? 'Activo' : 'Inactivo') + '</small><small class="bio-label ' + (e.hasFaceRecognition ? 'bio-ready' : '') + '">' + (e.hasFaceRecognition ? '● Reconocimiento facial registrado' : '○ Sin rostro registrado') + '</small></div><span class="state-pill ' + (e.active ? 'ok' : 'off') + '">' + (e.active ? 'ACTIVO' : 'INACTIVO') + '</span><button class="btn small ' + (e.hasFaceRecognition ? 'secondary' : 'biometric') + '" type="button" data-employee-action="' + (e.hasFaceRecognition ? 'remove-face' : 'register-face') + '" data-id="' + esc(e.id) + '">' + (e.hasFaceRecognition ? 'Quitar rostro' : 'Registrar rostro') + '</button><button class="mini-btn" type="button" data-employee-action="reset-pin" data-id="' + esc(e.id) + '" title="Restablecer PIN">•••</button><button class="mini-btn" type="button" data-employee-action="toggle" data-active="' + e.active + '" data-id="' + esc(e.id) + '" title="' + (e.active ? 'Desactivar' : 'Activar') + '">' + (e.active ? 'Ⅱ' : '▶') + '</button></div>').join('') + '</div><div class="notice warning"><b>Datos faciales:</b> se guarda una plantilla numérica en el almacenamiento local del teléfono; no se conservan fotografías ni vídeo. El trabajador debe introducir su propio PIN y aceptar expresamente el alta.</div>' : empty('Aún no has agregado empleados.'));
     } else if (activeTab === 'registros') {
       content += card('Registros de asistencia', '<div class="toolbar"><span class="field-hint">' + records.length + ' movimientos registrados</span><button type="button" class="btn small primary" data-action="export-pdf">Descargar reporte PDF</button></div>' + (records.length ? '<div class="record-list">' + records.map(r => recordRow(r, true)).join('') + '</div>' : empty('No hay registros todavía.')));
       content += card('Integridad de datos', '<div class="security-status"><span class="security-icon">✓</span><div><b>Historial de solo inserción</b><p>Los movimientos se agregan como eventos independientes. La interfaz no ofrece opciones para editarlos o eliminarlos.</p></div></div>');
@@ -338,17 +425,18 @@
       try {
         if (action.dataset.action === 'logout') { session = null; activeTab = 'inicio'; clearTimeout(idleTimer); clearInterval(window.__asistiaClock); return render(); }
         if (action.dataset.action === 'admin-login') return adminLoginDialog();
-        if (action.dataset.action === 'register-biometric') {
-          const pin = await ask('Confirmar identidad', 'Introduce tu PIN personal. El teléfono solicitará Face ID, huella o Windows Hello para asociar la credencial a tu cuenta.', 'password', 'PIN personal');
+        if (action.dataset.action === 'register-face') {
+          const pin = await ask('Registrar mi rostro', 'Introduce tu PIN personal. Después acepta el aviso y toma cuatro muestras de tu rostro.', 'password', 'PIN personal');
           if (pin === null) return;
-          await C.registerBiometric(session.employee.id, pin);
-          notify('Credencial biométrica registrada para tu cuenta.', 'success'); return render();
+          const samples = await openFaceCamera('enroll');
+          await C.registerFace(session.employee.id, samples, pin);
+          notify('Tu reconocimiento facial quedó registrado en este teléfono.', 'success'); return render();
         }
-        if (action.dataset.action === 'remove-own-biometric') {
-          const adminPin = await ask('Desactivar biometría', 'El administrador debe confirmar esta acción con su PIN.', 'password', 'PIN de administrador');
-          if (adminPin === null) return;
-          await C.removeBiometric(session.employee.id, adminPin);
-          notify('La credencial biométrica de este dispositivo fue desactivada.', 'success');
+        if (action.dataset.action === 'remove-own-face') {
+          const pin = await ask('Eliminar mi plantilla facial', 'Introduce tu PIN personal para retirar tu registro facial.', 'password', 'PIN personal');
+          if (pin === null) return;
+          await C.removeOwnFace(session.employee.id, pin);
+          notify('Tu plantilla facial fue eliminada.', 'success');
           return render();
         }
         if (action.dataset.action === 'export-pdf') {
@@ -367,16 +455,17 @@
           await C.setEmployeeActive(empAction.dataset.id, empAction.dataset.active !== 'true', adminPin);
           notify('Estado del empleado actualizado.', 'success'); return render();
         }
-        if (empAction.dataset.employeeAction === 'register-biometric') {
+        if (empAction.dataset.employeeAction === 'register-face') {
           const employee = (await C.employees()).find(e => e.id === empAction.dataset.id);
-          const employeePin = await ask('Verificación del empleado', 'Pide a ' + (employee?.name || 'el empleado') + ' que introduzca su PIN personal y confirme con el autenticador biométrico del teléfono.', 'password', 'PIN del empleado');
+          const employeePin = await ask('Verificación del empleado', 'Pide a ' + (employee?.name || 'el empleado') + ' que introduzca personalmente su PIN. Después deberá aceptar el registro facial y mirar a la cámara.', 'password', 'PIN personal del empleado');
           if (employeePin === null) return;
-          await C.registerBiometric(empAction.dataset.id, employeePin);
-          notify('Credencial biométrica asociada a la cuenta del empleado.', 'success'); return render();
+          const samples = await openFaceCamera('enroll');
+          await C.registerFace(empAction.dataset.id, samples, employeePin);
+          notify('Reconocimiento facial registrado para el empleado.', 'success'); return render();
         }
-        if (empAction.dataset.employeeAction === 'remove-biometric') {
-          await C.removeBiometric(empAction.dataset.id, adminPin);
-          notify('Credencial biométrica retirada.', 'success'); return render();
+        if (empAction.dataset.employeeAction === 'remove-face') {
+          await C.removeFace(empAction.dataset.id, adminPin);
+          notify('Plantilla facial eliminada.', 'success'); return render();
         }
         if (empAction.dataset.employeeAction === 'reset-pin') {
           const pin = await ask('Restablecer PIN', 'Define un PIN nuevo de seis dígitos para el empleado.', 'password', 'Nuevo PIN');
@@ -418,8 +507,10 @@
         if (!employee) throw new Error('Número de empleado o PIN incorrecto.');
         session = { role:'employee', employee }; activeTab = 'inicio'; await render(); scheduleAutoLock(); return;
       }
-      if (form.id === 'biometric-login') {
-        const employee = await C.verifyBiometric(form.querySelector('#biometric-no').value);
+      if (form.id === 'face-login') {
+        const employeeNo = form.querySelector('#face-employee-no').value;
+        const samples = await openFaceCamera('verify');
+        const employee = await C.verifyFace(employeeNo, samples[0]);
         session = { role:'employee', employee }; activeTab = 'inicio'; await render(); scheduleAutoLock(); return;
       }
       if (form.id === 'employee-form') {
