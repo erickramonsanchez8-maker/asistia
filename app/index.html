@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#071729">
   <meta name="color-scheme" content="dark">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
-  <meta name="description" content="ASISTIA Móvil: control local de asistencia, PIN personal y seguridad biométrica del dispositivo.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta name="description" content="ASISTIA Móvil: control local de asistencia y reconocimiento facial por empleado.">
   <title>ASISTIA Móvil</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div id="app" aria-live="polite"><div class="gate-wrap"><div class="brand-name">ASISTIA</div><p class="muted">Preparando espacio local…</p></div></div>
+  <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js" defer></script>
   <script src="core.js" defer></script>
   <script src="app.js" defer></script>
 </body>
