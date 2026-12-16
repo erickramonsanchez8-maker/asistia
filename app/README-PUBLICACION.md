@@ -4,7 +4,7 @@ URL de publicación: https://erickramonsanchez8-maker.github.io/asistia/app/
 
 ## Qué incluye
 
-- Aplicación web adaptable para iPhone y Android.
+- Aplicación web adaptable para iPhone y Android, con el logotipo oficial ASISTIA integrado en el encabezado y la pantalla de acceso.
 - Alta de un administrador principal y empleados con número de empleado y PIN personal de seis dígitos.
 - Validación de PIN mediante PBKDF2 con SHA-256 y salt individual.
 - Registro de entrada, inicio de comida, fin de comida y salida.
@@ -54,12 +54,12 @@ Desde **Registros**, selecciona **Descargar reporte PDF**. El documento incluye 
 
 ## Validaciones antes de uso productivo
 
-Probar en el teléfono real: configuración inicial, altas, PIN incorrecto, entrada/salida, pausas, cierre de jornada, aclaraciones, inactividad, biometría compatible, exportación/restauración del respaldo y pérdida de almacenamiento. Usa datos ficticios hasta validar esos casos.
+Probar en el teléfono real: configuración inicial, altas, PIN incorrecto, entrada/salida, pausas, cierre de jornada, aclaraciones, inactividad, permisos de cámara, alta de cuatro muestras faciales, coincidencia del empleado correcto, rechazo de un rostro distinto, retirada de la plantilla, exportación/restauración del respaldo y pérdida de almacenamiento. Usa datos ficticios hasta validar esos casos.
 
 ## Archivos
 
 - `index.html`: entrada web.
 - `style.css`: interfaz adaptable.
-- `core.js`: IndexedDB, PIN, eventos, biometría WebAuthn y respaldo cifrado.
+- `core.js`: IndexedDB, PIN, eventos inmutables, plantillas y comparación facial, y respaldo cifrado.
 - `app.js`: vistas y flujos de usuario.
 
