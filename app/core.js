@@ -419,7 +419,11 @@
     try { data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(file.iv) }, key, fromB64(file.data)); } catch { throw new Error('Contraseña incorrecta o respaldo dañado.'); }
     const p = JSON.parse(decoder.decode(data));
     if (p.version !== 1 || !Array.isArray(p.meta) || !Array.isArray(p.employees) || !Array.isArray(p.records) || !Array.isArray(p.clarifications) || !Array.isArray(p.audit) || !p.meta.some(x => x.key === 'settings')) throw new Error('El respaldo no contiene una estructura ASISTIA válida.');
+    // Preserve or create a device-local non-exportable key, then bind the restored encrypted templates to it.
+    await biometricEncryptionKey();
+    const localBiometricKey = await get('meta', 'biometric-encryption-key');
     p.meta = p.meta.filter(x => x.key !== 'biometric-encryption-key');
+    if (localBiometricKey) p.meta.push(localBiometricKey);
     p.employees = await Promise.all(p.employees.map(async employee => {
       const copy = Object.assign({}, employee);
       if (copy.faceTemplate && !copy.faceTemplate.encrypted) copy.faceTemplate = await encryptFaceTemplate(copy.faceTemplate);
