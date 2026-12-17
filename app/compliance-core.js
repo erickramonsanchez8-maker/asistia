@@ -295,7 +295,18 @@
     await appendLedger('integral_backup_restored', { restoredAt:new Date().toISOString(), previousLedgerCount:bundle.compliance.ledger.length });
     return bundle;
   }
-  async function exportVaultItems() { return list(); }
+  async function exportVaultItems() {
+    const db = await openDB();
+    const rows = await request(db.transaction('vault', 'readonly').objectStore('vault').getAll());
+    const key = await vaultKey();
+    const result = [];
+    for (const row of rows) {
+      const plain = await crypto.subtle.decrypt({ name:'AES-GCM', iv:fromB64(row.iv) }, key, fromB64(row.ciphertext));
+      const item = JSON.parse(dec.decode(plain));
+      result.push({ kind:item.kind, object:item.object });
+    }
+    return result;
+  }
   async function stats() {
     const [ledger, alt, incidents, trainings, profilesList, companyData, impl] = await Promise.all([list('ledger'),list('alternative'),list('incident'),list('training'),profiles(),company(),checklist()]);
     return { ledgerCount:ledger.length, alternativeCount:alt.length, incidentCount:incidents.length, trainingCount:trainings.length, profileCount:profilesList.length, company:companyData, implementation:impl };
@@ -312,9 +323,42 @@
       if (employee) window.__asistiaAuthContext = { employeeId:employee.id, employeeNo:employee.employeeNo, method:'PIN', verifiedAt:new Date().toISOString() };
       return employee;
     };
+    const originalDailyRecords = C.getDailyRecords.bind(C);
+    const originalEmployeeRecords = C.employeeRecords.bind(C);
+    const mergeAlternative = item => Object.assign({}, item, { createdAt:item.originalAt, day:item.originalDay, source:'alternativo', immutable:true });
+    C.getDailyRecords = async (employeeId, day) => {
+      const [regular, alt] = await Promise.all([originalDailyRecords(employeeId, day), list('alternative')]);
+      return regular.concat(alt.filter(x=>x.employeeId===employeeId&&x.originalDay===day).map(mergeAlternative)).sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+    };
+    C.employeeRecords = async employeeId => {
+      const [regular, alt] = await Promise.all([originalEmployeeRecords(employeeId), list('alternative')]);
+      return regular.concat(alt.filter(x=>x.employeeId===employeeId).map(mergeAlternative)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+    };
+    async function insertAfterAlternative(employeeId,type) {
+      const employee=(await C.employees()).find(x=>x.id===employeeId);
+      if(!employee||!employee.active) throw new Error('Empleado inactivo o no encontrado.');
+      const instant=new Date();
+      const p=n=>String(n).padStart(2,'0');
+      const record={id:crypto.randomUUID(),employeeId,employeeNo:employee.employeeNo,employeeName:employee.name,type,day:instant.getFullYear()+'-'+p(instant.getMonth()+1)+'-'+p(instant.getDate()),createdAt:instant.toISOString(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'local',utcOffsetMinutes:instant.getTimezoneOffset(),clockSource:'reloj del dispositivo',device:'ASISTIA Móvil',immutable:true};
+      const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('asistia-mobile',1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+      try{
+        const tx=db.transaction('records','readwrite');
+        tx.objectStore('records').add(record);
+        await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('No se pudo guardar el movimiento.'));});
+      }finally{db.close();}
+      return record;
+    }
     const originalAttendance = C.recordAttendance.bind(C);
     C.recordAttendance = async (employeeId, type) => {
-      const record = await originalAttendance(employeeId, type);
+      const today = (new Date()).getFullYear()+'-'+String((new Date()).getMonth()+1).padStart(2,'0')+'-'+String((new Date()).getDate()).padStart(2,'0');
+      const mergedToday = await C.getDailyRecords(employeeId, today);
+      if (!C.nextActions(mergedToday).includes(type)) throw new Error('Ese movimiento no corresponde al estado actual de la jornada, incluidos los registros alternativos.');
+      let record;
+      try { record = await originalAttendance(employeeId, type); }
+      catch (error) {
+        if (!String(error.message||'').includes('no corresponde al estado actual')) throw error;
+        record = await insertAfterAlternative(employeeId, type);
+      }
       const mode = await workMode(employeeId);
       const auth = window.__asistiaAuthContext && window.__asistiaAuthContext.employeeId === employeeId ? window.__asistiaAuthContext : null;
       const authenticationMethod = auth ? auth.method : 'sesion-local-no-identificada';
