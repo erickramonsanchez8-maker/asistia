@@ -130,7 +130,7 @@
     const results = [];
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
-      const body = { seq: e.seq, previousHash: e.previousHash, event: e.event, actor: e.actor, createdAt: e.createdAt };
+      const body = { seq: e.seq, previousHash: e.previousHash, event: e.event, createdAt: e.createdAt };
       const computed = toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(JSON.stringify(body)))));
       let validSignature = false;
       try {
@@ -253,9 +253,10 @@
     return Math.floor(total / 60000);
   }
   async function hoursSummary(attendanceRecords) {
-    const [profilesList, alternatives] = await Promise.all([profiles(), list('alternative')]);
+    const [profilesList, alternatives, mirrors] = await Promise.all([profiles(), list('alternative'), list('attendance-mirror')]);
+    const mirrorById = new Map(mirrors.map(r => [r.id, r]));
     const profileById = new Map(profilesList.map(p => [p.employeeId, p]));
-    const allEvents = (attendanceRecords || []).map(r => ({ employeeId:r.employeeId, employeeNo:r.employeeNo, employeeName:r.employeeName, day:r.day, type:r.type, at:r.createdAt, source:'electrónico', workMode:r.workMode || 'presencial' }))
+    const allEvents = (attendanceRecords || []).map(r => { const m=mirrorById.get(r.id); return { employeeId:r.employeeId, employeeNo:r.employeeNo, employeeName:r.employeeName, day:r.day, type:r.type, at:r.createdAt, source:'electrónico', workMode:m && m.workMode || 'presencial' }; })
       .concat(alternatives.map(r => ({ employeeId:r.employeeId, employeeNo:r.employeeNo, employeeName:r.employeeName, day:r.originalDay, type:r.type, at:r.originalAt, source:'alternativo', workMode:r.workMode || 'presencial' })));
     const groups = new Map();
     for (const e of allEvents) {
@@ -300,7 +301,7 @@
     return { ledgerCount:ledger.length, alternativeCount:alt.length, incidentCount:incidents.length, trainingCount:trainings.length, profileCount:profilesList.length, company:companyData, implementation:impl };
   }
 
-  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, stats, localDateTimeValue, validCurp };
+  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, attendanceMirrors:() => list('attendance-mirror'), stats, localDateTimeValue, validCurp };
   window.AsistiaCompliance = api;
 
   const C = window.AsistiaCore;
