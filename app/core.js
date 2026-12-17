@@ -171,7 +171,7 @@
   function publicEmployee(employee) {
     if (!employee) return null;
     const { pin, biometric, faceTemplate, ...safe } = employee;
-    return { ...safe, hasFaceRecognition: !!(faceTemplate && Array.isArray(faceTemplate.descriptors) && faceTemplate.descriptors.length >= 3) };
+    return { ...safe, hasFaceRecognition: !!(faceTemplate && (faceTemplate.encrypted === true || (Array.isArray(faceTemplate.descriptors) && faceTemplate.descriptors.length >= 3))) };
   }
   async function employees() {
     return (await all('employees')).sort((a, b) => a.name.localeCompare(b.name, 'es')).map(publicEmployee);
@@ -308,6 +308,28 @@
     return Math.sqrt(sum);
   }
 
+  async function biometricEncryptionKey() {
+    const saved = await get('meta', 'biometric-encryption-key');
+    if (saved && saved.value) return saved.value;
+    const key = await crypto.subtle.generateKey({ name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
+    await put('meta', { key:'biometric-encryption-key', value:key });
+    return key;
+  }
+  async function encryptFaceTemplate(template) {
+    const key = await biometricEncryptionKey();
+    const iv = randomBytes(12);
+    const plaintext = encoder.encode(JSON.stringify(template));
+    const ciphertext = await crypto.subtle.encrypt({ name:'AES-GCM', iv }, key, plaintext);
+    return { version:2, encrypted:true, algorithm:'AES-GCM-256', iv:toB64(iv), data:toB64(new Uint8Array(ciphertext)), enrolledAt:template.enrolledAt, consentAt:template.consentAt, consentNoticeVersion:template.consentNoticeVersion, purpose:template.purpose, model:template.model };
+  }
+  async function decryptFaceTemplate(stored) {
+    if (!stored) return null;
+    if (!stored.encrypted) return stored; // Legacy template: retained only for migration compatibility.
+    const key = await biometricEncryptionKey();
+    const plain = await crypto.subtle.decrypt({ name:'AES-GCM', iv:fromB64(stored.iv) }, key, fromB64(stored.data));
+    return JSON.parse(decoder.decode(plain));
+  }
+
   async function registerFace(employeeId, descriptors, employeePin) {
     const employee = await get('employees', employeeId);
     if (!employee || !employee.active) throw new Error('Empleado no disponible.');
@@ -327,7 +349,7 @@
       }
     }
     const now = new Date().toISOString();
-    employee.faceTemplate = { version: 1, descriptors: clean, threshold: 0.52, enrolledAt: now, consentAt: now, consentNoticeVersion: 'ASISTIA-AVISO-BIOMETRICO-2026-12-17', purpose: 'Autenticación 1:1 para registro de jornada laboral', model: 'face-api.js-0.22.2' };
+    employee.faceTemplate = await encryptFaceTemplate({ version:1, descriptors:clean, threshold:0.52, enrolledAt:now, consentAt:now, consentNoticeVersion:'ASISTIA-AVISO-BIOMETRICO-2026-12-17', purpose:'Autenticación 1:1 para registro de jornada laboral', model:'face-api.js-0.22.2' });
     employee.biometric = null;
     await put('employees', employee);
     await logAudit('face_registered', 'Plantilla facial local registrada para ' + employee.employeeNo);
@@ -341,9 +363,10 @@
     }
     const probe = Array.from(descriptor || [], Number);
     if (probe.length !== 128 || probe.some(n => !Number.isFinite(n))) throw new Error('No se pudo leer el rostro. Intenta de nuevo.');
-    const refs = employee.faceTemplate.descriptors || [];
+    const template = await decryptFaceTemplate(employee.faceTemplate);
+    const refs = template && template.descriptors || [];
     const best = refs.reduce((min, ref) => Math.min(min, faceDistance(probe, ref)), Infinity);
-    const threshold = Number(employee.faceTemplate.threshold) || 0.52;
+    const threshold = Number(template && template.threshold) || 0.52;
     if (best > threshold) {
       await logAudit('face_login_rejected', 'Intento facial no coincidente para ' + employee.employeeNo);
       throw new Error('El rostro no coincide con el empleado. Ajusta la luz o utiliza tu PIN personal.');
