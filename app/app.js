@@ -90,7 +90,7 @@
       dialog.className = 'app-dialog face-dialog';
       dialog.innerHTML = '<div class="face-dialog-head"><div class="eyebrow">ASISTIA · RECONOCIMIENTO FACIAL</div><h2>' + (enrolling ? 'Registrar rostro' : 'Verificar identidad') + '</h2><p>' + (enrolling ? 'Toma cuatro muestras con pequeños cambios de orientación.' : 'Coloca tu rostro frente a la cámara y captura una muestra.') + '</p></div>' +
         '<div class="face-video-wrap"><video id="face-video" autoplay muted playsinline></video><div class="face-frame"></div></div>' +
-        (enrolling ? '<label class="face-consent"><input id="face-consent" type="checkbox"><span>Leí el aviso de privacidad y consiento expresamente el tratamiento de mi plantilla facial como dato personal sensible, sólo para autenticar mi identidad al registrar asistencia. La plantilla queda en este teléfono; no se guardan fotos ni vídeo. El PIN continúa disponible como alternativa y puedo retirar este consentimiento.</span></label>' : '') +
+        (enrolling ? '<div class="notice subtle"><b>Finalidad:</b> comparar tu rostro con tu plantilla para identificarte al marcar asistencia. Se cifra la plantilla matemática en este dispositivo. No se guardan fotos ni vídeo. El acceso con PIN sigue disponible y no depende de utilizar reconocimiento facial.</div><label class="face-consent"><input id="face-consent" type="checkbox"><span>He recibido y leído el aviso de privacidad integral; consiento expresamente el tratamiento de mi plantilla biométrica para la finalidad indicada. Sé que puedo usar PIN y retirar el consentimiento.</span></label>' : '') +
         '<p id="face-status" class="face-status">Primero activa la cámara. El vídeo se procesa localmente y no se guarda.</p>' +
         '<div class="dialog-actions face-actions"><button id="face-cancel" class="btn secondary" type="button">Cancelar</button><button id="face-start" class="btn primary" type="button" ' + (enrolling ? 'disabled' : '') + '>Activar cámara</button><button id="face-capture" class="btn biometric" type="button" disabled hidden>' + (enrolling ? 'Capturar muestra 1 de 4' : 'Capturar rostro') + '</button></div>';
       document.body.appendChild(dialog);
@@ -125,6 +125,7 @@
         }
       });
       capture.addEventListener('click',async()=>{
+        if(enrolling && (!consent || !consent.checked)){status.textContent='Debes confirmar la lectura del aviso y tu consentimiento. No se registró ninguna muestra.';capture.disabled=false;return;}
         capture.disabled=true;status.textContent='Analizando el rostro…';
         try{
           const detections=await faceapi.detectAllFaces(video,new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:0.48})).withFaceLandmarks().withFaceDescriptors();
