@@ -136,7 +136,7 @@
     for(let i=0;i<pages;i++) images.push(await canvasJpeg(drawPdfPage(events.slice(i*perPage,(i+1)*perPage),bundle,i,pages,events.length)));
     download('ASISTIA-registro-electronico-'+new Date().toISOString().slice(0,10)+'.pdf',imagePdf(images));
   }
-  function downloadPrivacyNotice(company) {
+  async function downloadPrivacyNotice(company) {
     const html='<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Aviso de privacidad integral</title><style>body{font:15px/1.6 Arial,sans-serif;color:#162a3b;max-width:850px;margin:40px auto;padding:0 24px}h1,h2{color:#103b59}h1{font-size:26px}h2{font-size:18px;margin-top:26px}.draft{padding:14px;background:#fff4d8;border:1px solid #d5a94f}li{margin:7px 0}footer{margin-top:40px;border-top:1px solid #ccd8e1;padding-top:15px;color:#526b7e}@media print{body{margin:0;max-width:none}.draft{background:#fff}}</style></head><body>'+
     '<div class="draft"><b>BORRADOR EDITABLE:</b> Completa todos los campos entre corchetes, elimina las secciones que no correspondan y somételo a revisión de privacidad/laboral. No entregues este borrador sin completar.</div>'+
     '<h1>Aviso de privacidad integral — control de jornada laboral</h1>'+
@@ -151,7 +151,11 @@
     '<h2>8. Cambios al aviso</h2><p>Las modificaciones se comunicarán mediante [MEDIOS: correo, tablero, intranet u otro]. La versión vigente estará disponible en [UBICACIÓN O URL].</p>'+
     '<h2>9. Responsable de privacidad</h2><p>Nombre y cargo: [NOMBRE]. Correo: [CORREO]. Teléfono: [TELÉFONO]. Fecha de última actualización: '+new Date().toLocaleDateString('es-MX')+'.</p>'+
     '<footer>Este documento es un formato de trabajo. El patrón debe completarlo, adaptarlo a sus operaciones y validarlo con asesoría jurídica y de privacidad antes de publicarlo o recabar datos personales.</footer></body></html>';
-    download('ASISTIA-borrador-aviso-privacidad.html',new Blob([html],{type:'text/html;charset=utf-8'}));
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(html));
+    const hash=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,'0')).join('');
+    html=html.replace('<footer>','<p><b>Huella SHA-256 de control del borrador:</b> '+hash+'</p><footer>');
+    await L.registerPrivacyNoticeHash(hash);
+    download('ASISTIA-aviso-privacidad-'+hash.slice(0,12)+'.html',new Blob([html],{type:'text/html;charset=utf-8'}));
   }
   function options(employees) {
     return employees.map(e=>'<option value="'+esc(e.id)+'">'+esc(e.employeeNo+' · '+e.name)+'</option>').join('');
@@ -374,7 +378,7 @@
       if(pin===null)return;
       if(!(await C.loginAdmin(pin)))throw new Error('PIN administrativo incorrecto.');
       await L.appendLedger('compliance_export_created',{type:btn.dataset.legalExport,createdAt:new Date().toISOString()},'administración');
-      if(btn.dataset.legalAction==='privacy-notice'){downloadPrivacyNotice(await L.company());toast('Borrador generado. Completa y valida los campos antes de entregarlo.','warning');return;}
+      if(btn.dataset.legalAction==='privacy-notice'){await downloadPrivacyNotice(await L.company());toast('Borrador generado y huella registrada. Completa y valida todos los campos antes de entregarlo.','warning');return;}
       const bundle=await buildBundle();
       if(btn.dataset.legalExport==='json') downloadJSON('ASISTIA-registro-laboral-'+new Date().toISOString().slice(0,10)+'.json',bundle);
       else if(btn.dataset.legalExport==='csv') downloadCSV(bundle);
