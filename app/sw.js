@@ -24,7 +24,7 @@ self.addEventListener('fetch',event=>{
   const local=url.origin===self.location.origin&&url.pathname.startsWith(APP);
   const faceCdn=url.hostname==='cdn.jsdelivr.net';
   if(!local&&!faceCdn)return;
-  event.respondWith(caches.match(req).then(cached=>{
+  event.respondWith(caches.match(req,{ignoreSearch:true}).then(cached=>{
     if(cached)return cached;
     return fetch(req).then(response=>{
       if(response&&(response.ok||response.type==='opaque')){
@@ -33,7 +33,7 @@ self.addEventListener('fetch',event=>{
       }
       return response;
     }).catch(error=>{
-      if(req.mode==='navigate')return caches.match(APP+'index.html');
+      if(req.mode==='navigate')return caches.match(APP+'index.html',{ignoreSearch:true});
       throw error;
     });
   }));
