@@ -136,6 +136,23 @@
     for(let i=0;i<pages;i++) images.push(await canvasJpeg(drawPdfPage(events.slice(i*perPage,(i+1)*perPage),bundle,i,pages,events.length)));
     download('ASISTIA-registro-electronico-'+new Date().toISOString().slice(0,10)+'.pdf',imagePdf(images));
   }
+  function downloadPrivacyNotice(company) {
+    const html='<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Aviso de privacidad integral</title><style>body{font:15px/1.6 Arial,sans-serif;color:#162a3b;max-width:850px;margin:40px auto;padding:0 24px}h1,h2{color:#103b59}h1{font-size:26px}h2{font-size:18px;margin-top:26px}.draft{padding:14px;background:#fff4d8;border:1px solid #d5a94f}li{margin:7px 0}footer{margin-top:40px;border-top:1px solid #ccd8e1;padding-top:15px;color:#526b7e}@media print{body{margin:0;max-width:none}.draft{background:#fff}}</style></head><body>'+
+    '<div class="draft"><b>BORRADOR EDITABLE:</b> Completa todos los campos entre corchetes, elimina las secciones que no correspondan y somételo a revisión de privacidad/laboral. No entregues este borrador sin completar.</div>'+
+    '<h1>Aviso de privacidad integral — control de jornada laboral</h1>'+
+    '<p><b>Responsable:</b> '+esc(company.legalName||'[RAZÓN SOCIAL]')+'. <b>RFC:</b> '+esc(company.rfc||'[RFC]')+'. <b>Domicilio:</b> '+esc(company.address||'[DOMICILIO COMPLETO]')+'. <b>Centro de trabajo:</b> '+esc(company.workCenter||'[CENTRO DE TRABAJO]')+'.</p>'+
+    '<h2>1. Datos personales tratados</h2><p>Datos de identificación y contacto laboral (nombre, número de empleado, CURP, puesto o categoría, fecha de ingreso), datos de jornada y asistencia (fecha y hora de entrada, descansos, salida, horas ordinarias y extraordinarias, incidencias y aclaraciones), modalidad de trabajo y datos técnicos de operación. Cuando el trabajador elija usar reconocimiento facial, se tratará una plantilla biométrica derivada de su rostro, considerada dato personal sensible. ASISTIA no conserva fotografía ni vídeo en el flujo descrito; sí genera y conserva una plantilla matemática cifrada en el dispositivo.</p>'+
+    '<h2>2. Finalidades</h2><ul><li>Registrar, consultar y documentar la jornada laboral.</li><li>Identificar individualmente a las personas trabajadoras y administrar incidencias y aclaraciones.</li><li>Calcular estimaciones de tiempo ordinario y extraordinario para revisión administrativa.</li><li>Conservar y exportar los registros para atender obligaciones laborales y requerimientos de autoridad competente.</li><li>Finalidad biométrica opcional: autenticar 1:1 la identidad de quien solicita marcar asistencia. No se utiliza para vigilancia, emociones, productividad ni otros fines.</li></ul>'+
+    '<h2>3. Consentimiento y alternativa al reconocimiento facial</h2><p>El reconocimiento facial es opcional dentro de ASISTIA. El trabajador puede utilizar el número de empleado y PIN. La plantilla facial sólo debe registrarse después de poner a disposición este aviso y obtener el consentimiento expreso, informado y por escrito mediante un mecanismo de autenticación válido. No condicione la relación laboral a utilizar biometría sin un análisis jurídico específico. La persona puede retirar el consentimiento biométrico mediante [PROCEDIMIENTO DE REVOCACIÓN Y CONTACTO].</p>'+
+    '<h2>4. Transferencias y destinatarios</h2><p>Los registros podrán ponerse a disposición de autoridades laborales o jurisdiccionales competentes cuando exista obligación o requerimiento legal. Describa aquí cualquier proveedor tecnológico, encargado, destinatario o transferencia adicional: [DETALLAR O INDICAR QUE NO EXISTEN]. La versión local de ASISTIA almacena los registros en el dispositivo y los respaldos se descargan bajo control de la empresa.</p>'+
+    '<h2>5. Conservación y seguridad</h2><p>Los registros de jornada se conservarán conforme a los plazos laborales aplicables, incluyendo como mínimo el periodo de conservación legal que corresponda. Defina los plazos particulares para expedientes laborales, aclaraciones, incidencias y plantillas biométricas: [PLAZOS]. Se aplican medidas de control de acceso por PIN, cifrado de plantillas biométricas y respaldos cifrados. La empresa debe proteger físicamente el teléfono, controlar el acceso, custodiar respaldos y gestionar incidentes de seguridad.</p>'+
+    '<h2>6. Derechos ARCO y revocación</h2><p>Para ejercer acceso, rectificación, cancelación u oposición, o revocar el consentimiento cuando proceda, comuníquese con [NOMBRE/ÁREA RESPONSABLE] al correo [CORREO] y teléfono [TELÉFONO], en el domicilio [DOMICILIO/UNIDAD DE PRIVACIDAD]. Indique su nombre, derecho que desea ejercer, datos para localizar la información y documentos de identidad o representación que sean necesarios. Describa el procedimiento y plazos internos de atención conforme a la ley.</p>'+
+    '<h2>7. Limitación de uso o divulgación</h2><p>Para limitar el uso o divulgación de sus datos, utilice [MEDIOS Y PROCEDIMIENTO]. El acceso a los registros debe limitarse al personal autorizado y a las finalidades informadas.</p>'+
+    '<h2>8. Cambios al aviso</h2><p>Las modificaciones se comunicarán mediante [MEDIOS: correo, tablero, intranet u otro]. La versión vigente estará disponible en [UBICACIÓN O URL].</p>'+
+    '<h2>9. Responsable de privacidad</h2><p>Nombre y cargo: [NOMBRE]. Correo: [CORREO]. Teléfono: [TELÉFONO]. Fecha de última actualización: '+new Date().toLocaleDateString('es-MX')+'.</p>'+
+    '<footer>Este documento es un formato de trabajo. El patrón debe completarlo, adaptarlo a sus operaciones y validarlo con asesoría jurídica y de privacidad antes de publicarlo o recabar datos personales.</footer></body></html>';
+    download('ASISTIA-borrador-aviso-privacidad.html',new Blob([html],{type:'text/html;charset=utf-8'}));
+  }
   function options(employees) {
     return employees.map(e=>'<option value="'+esc(e.id)+'">'+esc(e.employeeNo+' · '+e.name)+'</option>').join('');
   }
@@ -161,7 +178,7 @@
       '<label class="legal-check"><input type="checkbox" id="legal-backup" '+(checklist.backupResponsibleAssigned?'checked':'')+'> Responsable y frecuencia de respaldos definidos.</label>'+
       '<button class="btn secondary full" type="submit">Guardar lista de implementación</button></form>'+
       '<div class="notice warning"><b>El software no sustituye estos actos patronales.</b> La modificación de contratos, la entrega del aviso de privacidad y la capacitación deben realizarse y conservarse con evidencia real.</div>'+
-      '<div class="divider"></div><h3>Aviso de privacidad</h3><p class="field-hint">Antes de operar, adapta y entrega un aviso integral con identidad y domicilio del responsable, finalidades, datos tratados, transferencias, conservación, medios para ejercer derechos ARCO y contacto de privacidad.</p>'+
+      '<div class="divider"></div><h3>Aviso de privacidad</h3><p class="field-hint">Genera un borrador con los datos de la empresa. Completa los campos de contacto, ajústalo a los tratamientos reales y entrégalo antes de recabar datos.</p><button class="btn secondary full" type="button" data-legal-action="privacy-notice">Generar borrador de aviso de privacidad</button>'+
       '<div class="notice subtle"><b>Tratamiento biométrico:</b> si se activa reconocimiento facial, informa expresamente que la plantilla biométrica es dato personal sensible, explica su finalidad exclusiva de autenticación para asistencia, almacenamiento, acceso, conservación y derechos de la persona. No utilices la plantilla para otros fines.</div>'+
       '<div class="divider"></div><h3>Respaldo integral cifrado</h3>'+
       '<form id="legal-backup-form" class="form-stack compact"><label>Contraseña (mínimo 12 caracteres)</label><input name="password" type="password" minlength="12" required autocomplete="new-password"><button class="btn primary full" type="submit">Crear respaldo integral</button></form>'+
@@ -341,10 +358,11 @@
         const result=await L.verifyLedger();
         toast(result.valid?'Cadena verificada: '+result.count+' eventos.':'Integridad no válida; revisar secuencia '+result.brokenAt+'.',result.valid?'success':'error');return;
       }
-      const pin=prompt('Confirma el PIN administrativo para generar el documento de cumplimiento.');
+      const pin=prompt('Confirma el PIN administrativo para continuar.');
       if(pin===null)return;
       if(!(await C.loginAdmin(pin)))throw new Error('PIN administrativo incorrecto.');
       await L.appendLedger('compliance_export_created',{type:btn.dataset.legalExport,createdAt:new Date().toISOString()},'administración');
+      if(btn.dataset.legalAction==='privacy-notice'){downloadPrivacyNotice(await L.company());toast('Borrador generado. Completa y valida los campos antes de entregarlo.','warning');return;}
       const bundle=await buildBundle();
       if(btn.dataset.legalExport==='json') downloadJSON('ASISTIA-registro-laboral-'+new Date().toISOString().slice(0,10)+'.json',bundle);
       else if(btn.dataset.legalExport==='csv') downloadCSV(bundle);
