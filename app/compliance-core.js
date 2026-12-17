@@ -367,7 +367,7 @@
       const employer = await company();
       const setup = await checklist();
       if (!employer.legalName || (!employer.rfc && !employer.employerRegistration)) throw new Error('Completa primero la identidad patronal.');
-      if (!setup.privacyNoticeDelivered) throw new Error('Antes de registrar biometría, entrega el aviso de privacidad a la persona trabajadora y registra la entrega en Ajustes.');
+      if (!setup.privacyNoticeDelivered || !(await hasNoticeAcknowledged(employeeId))) throw new Error('Antes de registrar biometría, entrega el aviso de privacidad y pide al trabajador confirmar su recepción en Mi jornada.');
       const employee = (await C.employees()).find(x=>x.id===employeeId);
       const result = await originalRegisterFace(employeeId, descriptors, employeePin);
       await appendLedger('biometric_consent_recorded', {
@@ -458,6 +458,10 @@
     };
     const originalAddEmployee = C.addEmployee.bind(C);
     C.addEmployee = async (...args) => {
+      const employer = await company();
+      if (!employer.legalName || (!employer.rfc && !employer.employerRegistration) || !employer.address || !employer.privacyEmail || !employer.privacyContact || !employer.privacyPhone) {
+        throw new Error('Completa primero los datos patronales y el contacto de privacidad en Ajustes.');
+      }
       const employee = await originalAddEmployee(...args);
       await saveProfile(employee.id, { employeeNo:employee.employeeNo, employeeName:employee.name }, employee);
       await appendLedger('employee_created', { id:employee.id, employeeNo:employee.employeeNo, name:employee.name }, 'administración');
@@ -472,6 +476,7 @@
     const originalVerifyFace = C.verifyFace.bind(C);
     C.verifyFace = async (...args) => {
       const employee = await originalVerifyFace(...args);
+      if (!(await hasNoticeAcknowledged(employee.id))) throw new Error('Primero inicia con PIN y confirma la recepción del aviso de privacidad.');
       window.__asistiaAuthContext = { employeeId:employee.id, employeeNo:employee.employeeNo, method:'facial', verifiedAt:new Date().toISOString() };
       await appendLedger('facial_authentication', { employeeId:employee.id, employeeNo:employee.employeeNo }, 'sistema');
       return employee;
