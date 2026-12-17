@@ -363,7 +363,7 @@
 
   async function verifyFace(employeeNo, descriptor) {
     const employee = await employeeByNo(employeeNo);
-    if (!employee || !employee.faceTemplate || employee.faceTemplate.version !== 1) {
+    if (!employee || !employee.faceTemplate || !(employee.faceTemplate.encrypted === true || employee.faceTemplate.version === 1)) {
       throw new Error('Este empleado no tiene un rostro registrado. Entra con tu PIN o solicita el alta facial.');
     }
     const probe = Array.from(descriptor || [], Number);
