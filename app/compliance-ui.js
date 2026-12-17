@@ -355,9 +355,11 @@
         const file=form.elements.file.files[0];if(!file)throw new Error('Selecciona el respaldo integral.');
         const pin=form.elements.pin.value;if(!(await C.loginAdmin(pin)))throw new Error('PIN administrativo incorrecto.');
         if(!confirm('La restauración reemplazará los datos de asistencia y cumplimiento de este teléfono. ¿Continuar?'))return;
-        const outer=await L.restoreIntegralBackup(await file.text(),form.elements.password.value);
+        const backupText=await file.text();
+        const outer=await L.readIntegralBackup(backupText,form.elements.password.value);
         if(!outer.coreBackup)throw new Error('El archivo no contiene el respaldo principal de asistencia.');
         await C.restoreBackup(JSON.stringify(outer.coreBackup),form.elements.password.value,pin);
+        await L.restoreIntegralBackup(backupText,form.elements.password.value);
         toast('Respaldo integral restaurado. Cierra sesión y vuelve a entrar.','success');form.reset();return;
       }
       if(form.id==='legal-correction-form'){
