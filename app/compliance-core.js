@@ -1,0 +1,370 @@
+'use strict';
+(() => {
+  const DB_NAME = 'asistia-mobile-compliance';
+  const DB_VERSION = 1;
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  let dbPromise;
+  let ledgerQueue = Promise.resolve();
+
+  function openDB() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('vault')) db.createObjectStore('vault', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('No se pudo abrir la bóveda de cumplimiento.'));
+    });
+    return dbPromise;
+  }
+  async function request(req) {
+    return new Promise((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('Error de almacenamiento seguro.'));
+    });
+  }
+  async function metaGet(key) {
+    const db = await openDB();
+    return request(db.transaction('meta', 'readonly').objectStore('meta').get(key));
+  }
+  async function metaPut(value) {
+    const db = await openDB();
+    const tx = db.transaction('meta', 'readwrite');
+    tx.objectStore('meta').put(value);
+    await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+  }
+  async function vaultKey() {
+    const saved = await metaGet('vault-key');
+    if (saved && saved.value) return saved.value;
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    await metaPut({ key: 'vault-key', value: key });
+    return key;
+  }
+  async function signingKeys() {
+    const saved = await metaGet('signing-keys');
+    if (saved && saved.privateKey && saved.publicKey && saved.publicKeyBytes) return saved;
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    const publicBytes = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
+    const record = { key: 'signing-keys', privateKey: pair.privateKey, publicKey: pair.publicKey, publicKeyBytes: toB64(publicBytes) };
+    await metaPut(record);
+    return record;
+  }
+  function randomBytes(n) { const b = new Uint8Array(n); crypto.getRandomValues(b); return b; }
+  function toB64(bytes) {
+    let raw = '';
+    for (let i = 0; i < bytes.length; i++) raw += String.fromCharCode(bytes[i]);
+    return btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+  function fromB64(value) {
+    const raw = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+    const s = atob(raw + '='.repeat((4 - raw.length % 4) % 4));
+    return Uint8Array.from(s, c => c.charCodeAt(0));
+  }
+  async function save(kind, object) {
+    const id = kind + ':' + (object.id || object.employeeId || object.key || crypto.randomUUID());
+    const payload = JSON.stringify({ kind, object: Object.assign({}, object, { id: object.id || id }) });
+    const iv = randomBytes(12);
+    const key = await vaultKey();
+    const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(payload));
+    const db = await openDB();
+    const tx = db.transaction('vault', 'readwrite');
+    tx.objectStore('vault').put({ id, iv: toB64(iv), ciphertext: toB64(new Uint8Array(ciphertext)), savedAt: new Date().toISOString() });
+    await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+    return id;
+  }
+  async function list(kind) {
+    const db = await openDB();
+    const raw = await request(db.transaction('vault', 'readonly').objectStore('vault').getAll());
+    const key = await vaultKey();
+    const result = [];
+    for (const row of raw) {
+      try {
+        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(row.iv) }, key, fromB64(row.ciphertext));
+        const item = JSON.parse(dec.decode(plain));
+        if (!kind || item.kind === kind) result.push(item.object);
+      } catch (error) {
+        throw new Error('La bóveda detectó un dato ilegible o alterado. No se exportará como íntegro.');
+      }
+    }
+    return result;
+  }
+  async function get(kind, id) {
+    const items = await list(kind);
+    return items.find(x => x.id === id || x.employeeId === id || x.key === id) || null;
+  }
+  async function removeAll() {
+    const db = await openDB();
+    const tx = db.transaction('vault', 'readwrite');
+    tx.objectStore('vault').clear();
+    await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+  }
+  function localDateTimeValue(date) {
+    const d = date || new Date();
+    const p = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function validCurp(value) {
+    return /^[A-Z][AEIOUX][A-Z]{2}\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[HM][A-Z]{2}[B-DF-HJ-NP-TV-Z]{3}[A-Z0-9]\d$/.test(String(value || '').trim().toUpperCase());
+  }
+  async function appendLedger(action, payload, actor) {
+    ledgerQueue = ledgerQueue.then(async () => {
+      const current = (await list('ledger')).sort((a, b) => a.seq - b.seq);
+      const keys = await signingKeys();
+      const event = { action: String(action), payload: payload || {}, actor: actor || 'sistema' };
+      const body = { seq: current.length + 1, previousHash: current.length ? current[current.length - 1].hash : 'GENESIS', event, createdAt: new Date().toISOString() };
+      const hash = toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(JSON.stringify(body)))));
+      const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey, enc.encode(hash));
+      const entry = Object.assign({}, body, { hash, signature: toB64(new Uint8Array(signature)), publicKey: keys.publicKeyBytes });
+      await save('ledger', entry);
+      return entry;
+    });
+    return ledgerQueue;
+  }
+  async function verifyLedger() {
+    const entries = (await list('ledger')).sort((a, b) => a.seq - b.seq);
+    let previous = 'GENESIS';
+    const results = [];
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const body = { seq: e.seq, previousHash: e.previousHash, event: e.event, actor: e.actor, createdAt: e.createdAt };
+      const computed = toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(JSON.stringify(body)))));
+      let validSignature = false;
+      try {
+        const key = await crypto.subtle.importKey('spki', fromB64(e.publicKey), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+        validSignature = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, fromB64(e.signature), enc.encode(e.hash));
+      } catch (_) { validSignature = false; }
+      const valid = e.seq === i + 1 && e.previousHash === previous && e.hash === computed && validSignature;
+      results.push({ seq: e.seq, valid, validSignature, action: e.event && e.event.action, createdAt: e.createdAt });
+      previous = e.hash;
+    }
+    return { valid: results.every(x => x.valid), count: entries.length, brokenAt: (results.find(x => !x.valid) || {}).seq || null, results };
+  }
+  async function company() { return await get('company', 'company') || { id: 'company', legalName: '', rfc: '', employerRegistration: '', workCenter: '', address: '', state: '', privacyNoticeVersion: '1.0' }; }
+  async function saveCompany(data) {
+    const v = Object.assign(await company(), data || {});
+    v.legalName = String(v.legalName || '').trim().slice(0, 160);
+    v.rfc = String(v.rfc || '').trim().toUpperCase();
+    v.employerRegistration = String(v.employerRegistration || '').trim().toUpperCase();
+    if (!v.legalName) throw new Error('Captura la razón social o nombre de la persona empleadora.');
+    if (!v.rfc && !v.employerRegistration) throw new Error('Captura el RFC o el registro patronal.');
+    if (v.rfc && !/^[A-Z&Ñ]{3,4}\d{6}[A-Z0-9]{3}$/.test(v.rfc)) throw new Error('El RFC no tiene un formato válido.');
+    v.updatedAt = new Date().toISOString();
+    await save('company', v);
+    await appendLedger('company_profile_updated', { legalName: v.legalName, rfc: v.rfc, employerRegistration: v.employerRegistration });
+    return v;
+  }
+  async function profile(employeeId) { return await get('employee-profile', employeeId) || { id: employeeId, employeeId, curp: '', position: '', hireDate: '', dailyMinutes: 480, workCenter: '', contractType: '', separationDate: '' }; }
+  async function saveProfile(employeeId, data, employee) {
+    const old = await profile(employeeId);
+    const v = Object.assign(old, data || {});
+    v.employeeId = employeeId;
+    v.employeeNo = employee && employee.employeeNo || v.employeeNo || '';
+    v.employeeName = employee && employee.name || v.employeeName || '';
+    v.curp = String(v.curp || '').trim().toUpperCase();
+    v.position = String(v.position || '').trim().slice(0, 100);
+    v.hireDate = String(v.hireDate || '');
+    v.dailyMinutes = Math.max(0, Math.min(1440, Number(v.dailyMinutes) || 480));
+    v.separationDate = String(v.separationDate || '');
+    if (v.curp && !validCurp(v.curp)) throw new Error('La CURP no tiene el formato de 18 caracteres esperado.');
+    if (v.position.length > 100) throw new Error('El puesto es demasiado largo.');
+    v.updatedAt = new Date().toISOString();
+    await save('employee-profile', v);
+    await appendLedger('employee_legal_profile_updated', { employeeId, employeeNo: v.employeeNo, hasCurp: !!v.curp, position: v.position });
+    return v;
+  }
+  async function profiles() { return list('employee-profile'); }
+  async function workMode(employeeId) { const v = await get('work-mode', employeeId); return v && v.mode || 'presencial'; }
+  async function setWorkMode(employeeId, mode) {
+    if (!['presencial', 'teletrabajo'].includes(mode)) throw new Error('Modalidad de trabajo no válida.');
+    const v = { id: employeeId, employeeId, mode, updatedAt: new Date().toISOString() };
+    await save('work-mode', v);
+    await appendLedger('work_mode_changed', v, 'trabajador');
+    return v;
+  }
+  async function addAlternative(data, employee, actor) {
+    if (!employee || !employee.id) throw new Error('Selecciona una persona trabajadora válida.');
+    const originalAt = new Date(data.originalAt);
+    if (!Number.isFinite(originalAt.getTime())) throw new Error('La fecha y hora original no son válidas.');
+    const type = String(data.type || '');
+    if (!['entrada', 'inicio_comida', 'fin_comida', 'salida'].includes(type)) throw new Error('Tipo de movimiento alternativo no válido.');
+    const reason = String(data.reason || '').trim();
+    if (reason.length < 10) throw new Error('Explica la causa del registro alternativo (mínimo 10 caracteres).');
+    const item = {
+      id: crypto.randomUUID(), employeeId: employee.id, employeeNo: employee.employeeNo, employeeName: employee.name,
+      type, originalAt: originalAt.toISOString(), originalDay: originalAt.getFullYear() + '-' + String(originalAt.getMonth()+1).padStart(2,'0') + '-' + String(originalAt.getDate()).padStart(2,'0'),
+      capturedAt: new Date().toISOString(), reason, actor: actor || 'administración',
+      method: 'registro alternativo', workMode: await workMode(employee.id), immutable: true
+    };
+    await save('alternative', item);
+    await appendLedger('alternative_record_added', item, actor || 'administración');
+    return item;
+  }
+  async function addIncident(data, employee, actor) {
+    if (!employee || !employee.id) throw new Error('Selecciona una persona trabajadora.');
+    const startDate = String(data.startDate || '');
+    const endDate = String(data.endDate || startDate);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || endDate < startDate) throw new Error('Revisa el periodo de la incidencia.');
+    const category = String(data.category || '');
+    const allowed = ['omision_marcacion','falla_tecnica','inasistencia_justificada','vacaciones','incapacidad','comision','descanso','otra'];
+    if (!allowed.includes(category)) throw new Error('Selecciona una categoría de incidencia.');
+    const details = String(data.details || '').trim();
+    if (details.length < 5) throw new Error('Describe la incidencia con al menos 5 caracteres.');
+    const item = { id: crypto.randomUUID(), employeeId: employee.id, employeeNo: employee.employeeNo, employeeName: employee.name, category, startDate, endDate, details, createdAt: new Date().toISOString(), actor: actor || 'administración', immutable: true };
+    await save('incident', item);
+    await appendLedger('incident_registered', item, actor || 'administración');
+    return item;
+  }
+  async function addTraining(data, employees, actor) {
+    const title = String(data.title || '').trim();
+    const instructor = String(data.instructor || '').trim();
+    const date = String(data.date || '');
+    const employeeIds = Array.isArray(data.employeeIds) ? data.employeeIds : [];
+    if (title.length < 4 || instructor.length < 2 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !employeeIds.length) throw new Error('Completa tema, instructor, fecha y al menos una persona capacitada.');
+    const people = employees.filter(e => employeeIds.includes(e.id)).map(e => ({ id: e.id, employeeNo: e.employeeNo, name: e.name }));
+    const item = { id: crypto.randomUUID(), title, instructor, date, employees: people, createdAt: new Date().toISOString(), actor: actor || 'administración', immutable: true };
+    await save('training', item);
+    await appendLedger('training_registered', item, actor || 'administración');
+    return item;
+  }
+  async function checklist() { return await get('implementation', 'implementation') || { id: 'implementation', contractUpdated: false, privacyNoticeDelivered: false, trainingCompleted: false, alternateProcedureDefined: false, backupResponsibleAssigned: false, lastReviewedAt: null }; }
+  async function saveChecklist(data) {
+    const v = Object.assign(await checklist(), data || {});
+    v.lastReviewedAt = new Date().toISOString();
+    await save('implementation', v);
+    await appendLedger('implementation_checklist_updated', v);
+    return v;
+  }
+  function minutesWorked(events, now) {
+    const sorted = events.slice().sort((a,b) => new Date(a.at) - new Date(b.at));
+    let open = null, total = 0;
+    for (const e of sorted) {
+      const t = new Date(e.at).getTime();
+      if (e.type === 'entrada' || e.type === 'fin_comida') open = t;
+      else if ((e.type === 'inicio_comida' || e.type === 'salida') && open !== null) {
+        total += Math.max(0, t - open);
+        open = null;
+      }
+    }
+    if (open !== null) total += Math.max(0, (now || Date.now()) - open);
+    return Math.floor(total / 60000);
+  }
+  async function hoursSummary(attendanceRecords) {
+    const [profilesList, alternatives] = await Promise.all([profiles(), list('alternative')]);
+    const profileById = new Map(profilesList.map(p => [p.employeeId, p]));
+    const allEvents = (attendanceRecords || []).map(r => ({ employeeId:r.employeeId, employeeNo:r.employeeNo, employeeName:r.employeeName, day:r.day, type:r.type, at:r.createdAt, source:'electrónico', workMode:r.workMode || 'presencial' }))
+      .concat(alternatives.map(r => ({ employeeId:r.employeeId, employeeNo:r.employeeNo, employeeName:r.employeeName, day:r.originalDay, type:r.type, at:r.originalAt, source:'alternativo', workMode:r.workMode || 'presencial' })));
+    const groups = new Map();
+    for (const e of allEvents) {
+      const k = e.employeeId + '|' + e.day;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(e);
+    }
+    return Array.from(groups.values()).map(events => {
+      events.sort((a,b) => new Date(a.at) - new Date(b.at));
+      const first = events[0];
+      const worked = minutesWorked(events, Date.now());
+      const target = profileById.has(first.employeeId) ? profileById.get(first.employeeId).dailyMinutes : 480;
+      return { employeeId:first.employeeId, employeeNo:first.employeeNo, employeeName:first.employeeName, day:first.day, workMode:first.workMode, workedMinutes:worked, ordinaryMinutes:Math.min(worked,target), overtimeMinutes:Math.max(0,worked-target), scheduledMinutes:target, incomplete:!events.some(e => e.type === 'salida') };
+    }).sort((a,b) => b.day.localeCompare(a.day) || String(a.employeeName).localeCompare(b.employeeName));
+  }
+  async function addBackup(password, bundle) {
+    if (String(password || '').length < 12) throw new Error('Usa una contraseña de al menos 12 caracteres para el respaldo integral.');
+    const salt = randomBytes(16), iv = randomBytes(12);
+    const material = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name:'PBKDF2', salt, iterations:300000, hash:'SHA-256' }, material, { name:'AES-GCM', length:256 }, false, ['encrypt']);
+    const cipher = await crypto.subtle.encrypt({ name:'AES-GCM', iv }, key, enc.encode(JSON.stringify(bundle)));
+    return { format:'ASISTIA-INTEGRAL-BACKUP', version:1, kdf:'PBKDF2-SHA256-300000', salt:toB64(salt), iv:toB64(iv), data:toB64(new Uint8Array(cipher)) };
+  }
+  async function restoreIntegralBackup(text, password) {
+    let file;
+    try { file = JSON.parse(text); } catch (_) { throw new Error('El archivo de respaldo no es JSON válido.'); }
+    if (file.format !== 'ASISTIA-INTEGRAL-BACKUP' || file.version !== 1) throw new Error('No es un respaldo integral de ASISTIA.');
+    const material = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name:'PBKDF2', salt:fromB64(file.salt), iterations:300000, hash:'SHA-256' }, material, { name:'AES-GCM', length:256 }, false, ['decrypt']);
+    let data;
+    try { data = await crypto.subtle.decrypt({ name:'AES-GCM', iv:fromB64(file.iv) }, key, fromB64(file.data)); } catch (_) { throw new Error('Contraseña incorrecta o respaldo dañado.'); }
+    const bundle = JSON.parse(dec.decode(data));
+    if (!bundle || !bundle.compliance || !Array.isArray(bundle.compliance.ledger)) throw new Error('El respaldo no contiene el historial de integridad esperado.');
+    await removeAll();
+    for (const pair of bundle.compliance.vaultItems || []) await save(pair.kind, pair.object);
+    await appendLedger('integral_backup_restored', { restoredAt:new Date().toISOString(), previousLedgerCount:bundle.compliance.ledger.length });
+    return bundle;
+  }
+  async function exportVaultItems() { return list(); }
+  async function stats() {
+    const [ledger, alt, incidents, trainings, profilesList, companyData, impl] = await Promise.all([list('ledger'),list('alternative'),list('incident'),list('training'),profiles(),company(),checklist()]);
+    return { ledgerCount:ledger.length, alternativeCount:alt.length, incidentCount:incidents.length, trainingCount:trainings.length, profileCount:profilesList.length, company:companyData, implementation:impl };
+  }
+
+  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, stats, localDateTimeValue, validCurp };
+  window.AsistiaCompliance = api;
+
+  const C = window.AsistiaCore;
+  if (C) {
+    const originalAttendance = C.recordAttendance.bind(C);
+    C.recordAttendance = async (employeeId, type) => {
+      const record = await originalAttendance(employeeId, type);
+      const mode = await workMode(employeeId);
+      try {
+        await save('attendance-mirror', Object.assign({}, record, { workMode:mode, source:'electrónico' }));
+        await appendLedger('attendance_' + type, Object.assign({}, record, { workMode:mode }), 'trabajador');
+      } catch (error) {
+        await save('ledger-exception', { id:crypto.randomUUID(), eventId:record.id, message:String(error.message || error), createdAt:new Date().toISOString() });
+      }
+      return Object.assign({}, record, { workMode:mode });
+    };
+    const originalClarification = C.addClarification.bind(C);
+    C.addClarification = async (employeeId, recordId, message) => {
+      const record = (await C.allRecords()).find(r => r.id === recordId);
+      if (!record) throw new Error('No se encontró el registro seleccionado.');
+      const age = Date.now() - new Date(record.createdAt).getTime();
+      if (!Number.isFinite(age) || age < 0 || age > 15 * 24 * 60 * 60 * 1000) throw new Error('El plazo para solicitar aclaración de este registro (15 días) ha concluido.');
+      const item = await originalClarification(employeeId, recordId, message);
+      await appendLedger('clarification_requested', item, 'trabajador');
+      return item;
+    };
+    const originalReview = C.reviewClarification.bind(C);
+    C.reviewClarification = async (id, pin, note) => {
+      await originalReview(id, pin, note);
+      const item = (await C.clarifications()).find(x => x.id === id);
+      if (item) await appendLedger('clarification_reviewed', item, 'administración');
+    };
+    const originalAddEmployee = C.addEmployee.bind(C);
+    C.addEmployee = async (...args) => {
+      const employee = await originalAddEmployee(...args);
+      await saveProfile(employee.id, { employeeNo:employee.employeeNo, employeeName:employee.name }, employee);
+      await appendLedger('employee_created', { id:employee.id, employeeNo:employee.employeeNo, name:employee.name }, 'administración');
+      return employee;
+    };
+    const originalSetActive = C.setEmployeeActive.bind(C);
+    C.setEmployeeActive = async (...args) => {
+      const result = await originalSetActive(...args);
+      await appendLedger('employee_status_changed', { employeeId:args[0], active:args[1] }, 'administración');
+      return result;
+    };
+    const originalVerifyFace = C.verifyFace.bind(C);
+    C.verifyFace = async (...args) => {
+      const employee = await originalVerifyFace(...args);
+      await appendLedger('facial_authentication', { employeeId:employee.id, employeeNo:employee.employeeNo }, 'sistema');
+      return employee;
+    };
+    const originalBackup = C.backup.bind(C);
+    C.backup = async (...args) => {
+      await appendLedger('legacy_backup_created', { at:new Date().toISOString() }, 'administración');
+      return originalBackup(...args);
+    };
+    // Importa registros previos como legado; la firma se genera durante la migración, no retroactivamente.
+    C.allRecords().then(async records => {
+      const mirrored = await list('attendance-mirror');
+      const seen = new Set(mirrored.map(x => x.id));
+      for (const record of records) if (!seen.has(record.id)) {
+        await save('attendance-mirror', Object.assign({}, record, { workMode:'presencial', source:'legado-no-firmado-en-origen' }));
+        await appendLedger('legacy_attendance_migrated', { id:record.id, employeeNo:record.employeeNo, createdAt:record.createdAt, legacy:true }, 'migración');
+      }
+    }).catch(error => console.warn('ASISTIA: no se pudo conciliar el registro de legado.', error));
+  }
+})();
