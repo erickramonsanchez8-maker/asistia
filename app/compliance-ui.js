@@ -212,7 +212,7 @@
         '<label>Minutos ordinarios programados por día</label><input name="dailyMinutes" type="number" min="0" max="1440" value="'+esc(p.dailyMinutes??480)+'">'+
         '<label>Centro o modalidad habitual</label><input name="workCenter" maxlength="120" value="'+esc(p.workCenter||'')+'" placeholder="Sucursal / equipo">'+
         '<label>Tipo de contrato</label><input name="contractType" maxlength="80" value="'+esc(p.contractType||'')+'" placeholder="Indeterminado, temporal, etc.">'+
-        '<label>Fecha de terminación (si aplica)</label><input name="separationDate" type="date" value="'+esc(p.separationDate||'')+'">'+
+        '<label>Fecha de terminación (si aplica)</label><input name="separationDate" type="date" value="'+esc(p.separationDate||'')+'"><p class="field-hint">Al guardar una fecha igual o anterior a hoy, la baja requiere PIN administrativo; el sistema desactiva el acceso y elimina la plantilla facial.</p>'+
         '<button class="btn secondary full" type="submit">Guardar ficha laboral</button></form>';
     }).join('<div class="divider"></div>');
   }
@@ -327,7 +327,14 @@
       if(form.classList.contains('legal-profile-form')){
         const employeeId=form.dataset.employeeId;const employee=(await C.employees()).find(e=>e.id===employeeId);
         const data=Object.fromEntries(new FormData(form).entries());
-        await L.saveProfile(employeeId,data,employee);toast('Expediente laboral actualizado.','success');return;
+        const now=new Date();const today=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
+        const separationDue=!!(data.separationDate&&data.separationDate<=today&&employee&&employee.active);
+        let adminPin=null;
+        if(separationDue){adminPin=prompt('La fecha de terminación ya llegó. Confirma el PIN administrativo para desactivar el acceso y eliminar la plantilla facial, si existe.');if(adminPin===null)return;if(!(await C.loginAdmin(adminPin)))throw new Error('PIN administrativo incorrecto.');}
+        await L.saveProfile(employeeId,data,employee);
+        if(separationDue) await C.setEmployeeActive(employeeId,false,adminPin);
+        toast(separationDue?'Baja registrada: acceso desactivado y plantilla facial eliminada si existía.':'Expediente laboral actualizado.','success');
+        const panel=root.querySelector('#legal-profile-panel');if(panel)panel.remove();return decorate();
       }
       if(form.id==='legal-alt-form'){
         const pin=prompt('Confirma el PIN administrativo para autorizar el registro alternativo.');
