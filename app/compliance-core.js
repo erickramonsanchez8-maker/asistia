@@ -143,7 +143,7 @@
     }
     return { valid: results.every(x => x.valid), count: entries.length, brokenAt: (results.find(x => !x.valid) || {}).seq || null, results };
   }
-  async function company() { return await get('company', 'company') || { id: 'company', legalName: '', rfc: '', employerRegistration: '', workCenter: '', address: '', state: '', privacyNoticeVersion: '1.0' }; }
+  async function company() { return await get('company', 'company') || { id: 'company', legalName: '', rfc: '', employerRegistration: '', workCenter: '', address: '', state: '', privacyContact:'', privacyEmail:'', privacyPhone:'', privacyNoticeVersion: 'ASISTIA-AVISO-PRIVACIDAD-2026-12-17' }; }
   async function saveCompany(data) {
     const v = Object.assign(await company(), data || {});
     v.legalName = String(v.legalName || '').trim().slice(0, 160);
@@ -151,6 +151,9 @@
     v.employerRegistration = String(v.employerRegistration || '').trim().toUpperCase();
     if (!v.legalName) throw new Error('Captura la razón social o nombre de la persona empleadora.');
     if (!v.rfc && !v.employerRegistration) throw new Error('Captura el RFC o el registro patronal.');
+    if (!v.address) throw new Error('Captura el domicilio del responsable del tratamiento.');
+    if (!v.privacyContact || !v.privacyEmail || !v.privacyPhone) throw new Error('Completa el contacto responsable de privacidad, correo y teléfono para los derechos ARCO.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.privacyEmail)) throw new Error('El correo de privacidad no tiene un formato válido.');
     if (v.rfc && !/^[A-Z&Ñ]{3,4}\d{6}[A-Z0-9]{3}$/.test(v.rfc)) throw new Error('El RFC no tiene un formato válido.');
     v.updatedAt = new Date().toISOString();
     await save('company', v);
@@ -177,7 +180,26 @@
     return v;
   }
   async function profiles() { return list('employee-profile'); }
-  async function workMode(employeeId) { const v = await get('work-mode', employeeId); return v && v.mode || 'presencial'; }
+  const PRIVACY_NOTICE_VERSION = 'ASISTIA-AVISO-PRIVACIDAD-2026-12-17';
+  async function noticeAcknowledgements() { return list('notice-ack'); }
+  async function hasNoticeAcknowledged(employeeId) {
+    const listItems = await list('notice-ack');
+    return listItems.some(x=>x.employeeId===employeeId&&x.noticeVersion===PRIVACY_NOTICE_VERSION);
+  }
+  async function acknowledgePrivacyNotice(employeeId) {
+    const auth = window.__asistiaAuthContext;
+    if (!auth || auth.employeeId !== employeeId || !['PIN','facial'].includes(auth.method)) throw new Error('Vuelve a identificarte con tu PIN antes de confirmar la recepción del aviso.');
+    const already = await hasNoticeAcknowledged(employeeId);
+    if (already) return true;
+    const C = window.AsistiaCore;
+    const employee = (await C.employees()).find(x=>x.id===employeeId);
+    if (!employee) throw new Error('No se encontró a la persona trabajadora.');
+    const item = { id:crypto.randomUUID(), employeeId, employeeNo:employee.employeeNo, employeeName:employee.name, noticeVersion:PRIVACY_NOTICE_VERSION, deliveredAt:new Date().toISOString(), acknowledgementMethod:'sesión autenticada con PIN', status:'recibido' };
+    await save('notice-ack',item);
+    await appendLedger('privacy_notice_acknowledged',item,'trabajador:'+employee.employeeNo);
+    return true;
+  }
+    async function workMode(employeeId) { const v = await get('work-mode', employeeId); return v && v.mode || 'presencial'; }
   async function setWorkMode(employeeId, mode) {
     if (!['presencial', 'teletrabajo'].includes(mode)) throw new Error('Modalidad de trabajo no válida.');
     const v = { id: employeeId, employeeId, mode, updatedAt: new Date().toISOString() };
@@ -263,7 +285,11 @@
         open = null;
       }
     }
-    if (open !== null) total += Math.max(0, (now || Date.now()) - open);
+    if (open !== null) {
+      const last = sorted[sorted.length - 1];
+      const dayEnd = last && last.day ? new Date(last.day + 'T23:59:59.999').getTime() : (now || Date.now());
+      total += Math.max(0, Math.min(now || Date.now(), dayEnd) - open);
+    }
     return Math.floor(total / 60000);
   }
   async function hoursSummary(attendanceRecords) {
@@ -326,7 +352,7 @@
     return { ledgerCount:ledger.length, alternativeCount:alt.length, incidentCount:incidents.length, trainingCount:trainings.length, profileCount:profilesList.length, company:companyData, implementation:impl };
   }
 
-  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addCorrection, corrections, addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, attendanceMirrors:() => list('attendance-mirror'), stats, localDateTimeValue, validCurp };
+  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, acknowledgePrivacyNotice, hasNoticeAcknowledged, noticeAcknowledgements, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addCorrection, corrections, addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, attendanceMirrors:() => list('attendance-mirror'), stats, localDateTimeValue, validCurp };
   window.AsistiaCompliance = api;
 
   const C = window.AsistiaCore;
@@ -395,6 +421,7 @@
       const legalProfile = await profile(employeeId);
       if(!employer.legalName || (!employer.rfc && !employer.employerRegistration)) throw new Error('Antes de marcar, administración debe completar razón social y RFC o registro patronal en Ajustes.');
       if(!employee || !legalProfile.curp || !validCurp(legalProfile.curp) || !legalProfile.position) throw new Error('Antes de marcar, administración debe completar CURP y puesto del trabajador en Personal.');
+      if(!(await hasNoticeAcknowledged(employeeId))) throw new Error('Antes de marcar, confirma que recibiste el aviso de privacidad en Mi jornada.');
       let record;
       try { record = await originalAttendance(employeeId, type); }
       catch (error) {
