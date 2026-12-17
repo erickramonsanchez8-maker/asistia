@@ -372,6 +372,11 @@
       const today = (new Date()).getFullYear()+'-'+String((new Date()).getMonth()+1).padStart(2,'0')+'-'+String((new Date()).getDate()).padStart(2,'0');
       const mergedToday = await C.getDailyRecords(employeeId, today);
       if (!C.nextActions(mergedToday).includes(type)) throw new Error('Ese movimiento no corresponde al estado actual de la jornada, incluidos los registros alternativos.');
+      const employee = (await C.employees()).find(x=>x.id===employeeId);
+      const employer = await company();
+      const legalProfile = await profile(employeeId);
+      if(!employer.legalName || (!employer.rfc && !employer.employerRegistration)) throw new Error('Antes de marcar, administración debe completar razón social y RFC o registro patronal en Ajustes.');
+      if(!employee || !legalProfile.curp || !validCurp(legalProfile.curp) || !legalProfile.position) throw new Error('Antes de marcar, administración debe completar CURP y puesto del trabajador en Personal.');
       let record;
       try { record = await originalAttendance(employeeId, type); }
       catch (error) {
