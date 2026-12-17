@@ -327,7 +327,7 @@
       }
     }
     const now = new Date().toISOString();
-    employee.faceTemplate = { version: 1, descriptors: clean, threshold: 0.52, enrolledAt: now, consentAt: now, model: 'face-api.js-0.22.2' };
+    employee.faceTemplate = { version: 1, descriptors: clean, threshold: 0.52, enrolledAt: now, consentAt: now, consentNoticeVersion: 'ASISTIA-AVISO-BIOMETRICO-2026-12-17', purpose: 'Autenticación 1:1 para registro de jornada laboral', model: 'face-api.js-0.22.2' };
     employee.biometric = null;
     await put('employees', employee);
     await logAudit('face_registered', 'Plantilla facial local registrada para ' + employee.employeeNo);
