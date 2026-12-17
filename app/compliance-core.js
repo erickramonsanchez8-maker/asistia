@@ -149,10 +149,15 @@
     v.legalName = String(v.legalName || '').trim().slice(0, 160);
     v.rfc = String(v.rfc || '').trim().toUpperCase();
     v.employerRegistration = String(v.employerRegistration || '').trim().toUpperCase();
+    v.workCenter = String(v.workCenter || '').trim().slice(0,150);
+    v.address = String(v.address || '').trim().slice(0,240);
+    for (const key of ['privacyContact','privacyEmail','privacyPhone','privacyRetention','privacyBiometricRetention','privacyTransfers','privacyLimits','privacyChanges','privacyRevocationProcedure']) v[key] = String(v[key] || '').trim();
     if (!v.legalName) throw new Error('Captura la razón social o nombre de la persona empleadora.');
     if (!v.rfc && !v.employerRegistration) throw new Error('Captura el RFC o el registro patronal.');
+    if (!v.workCenter) throw new Error('Captura el centro de trabajo que aparecerá en el aviso de privacidad.');
     if (!v.address) throw new Error('Captura el domicilio del responsable del tratamiento.');
     if (!v.privacyContact || !v.privacyEmail || !v.privacyPhone) throw new Error('Completa el contacto responsable de privacidad, correo y teléfono para los derechos ARCO.');
+    if (['privacyRetention','privacyBiometricRetention','privacyTransfers','privacyLimits','privacyChanges','privacyRevocationProcedure'].some(key=>!v[key])) throw new Error('Completa todos los apartados de conservación, transferencias, limitación, cambios y revocación del aviso.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.privacyEmail)) throw new Error('El correo de privacidad no tiene un formato válido.');
     if (v.rfc && !/^[A-Z&Ñ]{3,4}\d{6}[A-Z0-9]{3}$/.test(v.rfc)) throw new Error('El RFC no tiene un formato válido.');
     v.updatedAt = new Date().toISOString();
