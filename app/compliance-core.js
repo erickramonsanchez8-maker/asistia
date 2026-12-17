@@ -218,6 +218,20 @@
     await appendLedger('incident_registered', item, actor || 'administración');
     return item;
   }
+  async function addCorrection(clarificationId, decision, details, actor) {
+    const C = window.AsistiaCore;
+    const clarification = (await C.clarifications()).find(x=>x.id===clarificationId);
+    if(!clarification) throw new Error('No se encontró la solicitud de aclaración.');
+    const note=String(details||'').trim();
+    if(note.length<8) throw new Error('Describe la resolución o corrección (mínimo 8 caracteres).');
+    if(!['aceptada','no_procede'].includes(decision)) throw new Error('Selecciona una resolución válida.');
+    const record=(await C.allRecords()).find(x=>x.id===clarification.recordId);
+    const item={id:crypto.randomUUID(),clarificationId,recordId:clarification.recordId,employeeId:clarification.employeeId,employeeNo:clarification.employeeNo,decision,details:note,originalRecordPreserved:true,originalRecordCreatedAt:record&&record.createdAt||null,createdAt:new Date().toISOString(),actor:actor||'administración'};
+    await save('correction',item);
+    await appendLedger('clarification_correction_added',item,actor||'administración');
+    return item;
+  }
+  async function corrections() { return list('correction'); }
   async function addTraining(data, employees, actor) {
     const title = String(data.title || '').trim();
     const instructor = String(data.instructor || '').trim();
@@ -312,11 +326,16 @@
     return { ledgerCount:ledger.length, alternativeCount:alt.length, incidentCount:incidents.length, trainingCount:trainings.length, profileCount:profilesList.length, company:companyData, implementation:impl };
   }
 
-  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, attendanceMirrors:() => list('attendance-mirror'), stats, localDateTimeValue, validCurp };
+  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addCorrection, corrections, addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, attendanceMirrors:() => list('attendance-mirror'), stats, localDateTimeValue, validCurp };
   window.AsistiaCompliance = api;
 
   const C = window.AsistiaCore;
   if (C) {
+    const originalClarificationsList = C.clarifications.bind(C);
+    C.clarifications = async employeeId => {
+      const [items, correctionList] = await Promise.all([originalClarificationsList(employeeId), corrections()]);
+      return items.map(item => Object.assign({},item,{ correction:correctionList.filter(c=>c.clarificationId===item.id).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]||null }));
+    };
     const originalVerifyEmployee = C.verifyEmployee.bind(C);
     C.verifyEmployee = async (employeeNo, pin) => {
       const employee = await originalVerifyEmployee(employeeNo, pin);
