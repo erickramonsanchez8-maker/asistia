@@ -180,17 +180,26 @@
     return v;
   }
   async function profiles() { return list('employee-profile'); }
-  const PRIVACY_NOTICE_VERSION = 'ASISTIA-AVISO-PRIVACIDAD-2026-12-17';
+  async function currentPrivacyNotice() { return await get('privacy-notice-current','privacy-notice-current'); }
+  async function registerPrivacyNoticeHash(hash) {
+    const clean=String(hash||'').toLowerCase();
+    if(!/^[a-f0-9]{64}$/.test(clean)) throw new Error('La huella del aviso de privacidad no es válida.');
+    const item={id:'privacy-notice-current',hash:clean,version:'ASISTIA-AVISO-PRIVACIDAD',generatedAt:new Date().toISOString()};
+    await save('privacy-notice-current',item);
+    await appendLedger('privacy_notice_draft_generated',item,'administración');
+    return item;
+  }
   async function noticeAcknowledgements() { return list('notice-ack'); }
   async function hasNoticeAcknowledged(employeeId) {
-    const listItems = await list('notice-ack');
-    return listItems.some(x=>x.employeeId===employeeId&&x.noticeVersion===PRIVACY_NOTICE_VERSION);
+    const [listItems,current] = await Promise.all([list('notice-ack'),currentPrivacyNotice()]);
+    return !!(current && listItems.some(x=>x.employeeId===employeeId&&x.noticeHash===current.hash));
   }
   async function acknowledgePrivacyNotice(employeeId) {
     const employer = await company();
     const setup = await checklist();
     if (!employer.legalName || (!employer.rfc && !employer.employerRegistration) || !employer.address || !employer.privacyContact || !employer.privacyEmail || !employer.privacyPhone) throw new Error('Administración debe completar la identidad y el contacto de privacidad antes de confirmar la entrega.');
-    if (!setup.privacyNoticeDelivered) throw new Error('La empresa debe entregar el aviso de privacidad y marcar la entrega en Ajustes antes de solicitar acuse individual.');
+    const currentNotice = await currentPrivacyNotice();
+    if (!setup.privacyNoticeDelivered || !currentNotice) throw new Error('Genera el aviso completo, entrégalo y registra la entrega en Ajustes antes de solicitar acuse individual.');
     const auth = window.__asistiaAuthContext;
     if (!auth || auth.employeeId !== employeeId || !['PIN','facial'].includes(auth.method)) throw new Error('Vuelve a identificarte con tu PIN antes de confirmar la recepción del aviso.');
     const already = await hasNoticeAcknowledged(employeeId);
@@ -198,7 +207,7 @@
     const C = window.AsistiaCore;
     const employee = (await C.employees()).find(x=>x.id===employeeId);
     if (!employee) throw new Error('No se encontró a la persona trabajadora.');
-    const item = { id:crypto.randomUUID(), employeeId, employeeNo:employee.employeeNo, employeeName:employee.name, noticeVersion:PRIVACY_NOTICE_VERSION, deliveredAt:new Date().toISOString(), acknowledgementMethod:'sesión autenticada con PIN', status:'recibido' };
+    const item = { id:crypto.randomUUID(), employeeId, employeeNo:employee.employeeNo, employeeName:employee.name, noticeVersion:currentNotice.version, noticeHash:currentNotice.hash, deliveredAt:new Date().toISOString(), acknowledgementMethod:'sesión autenticada con PIN + confirmación expresa', status:'recibido' };
     await save('notice-ack',item);
     await appendLedger('privacy_notice_acknowledged',item,'trabajador:'+employee.employeeNo);
     return true;
@@ -274,9 +283,12 @@
   async function saveChecklist(data) {
     const v = Object.assign(await checklist(), data || {});
     if (v.privacyNoticeDelivered) {
+      const currentNotice = await currentPrivacyNotice();
+      if (!currentNotice) throw new Error('Genera primero el aviso de privacidad personalizado y descárgalo desde Ajustes.');
       const employer = await company();
       if (!employer.legalName || (!employer.rfc && !employer.employerRegistration) || !employer.address || !employer.privacyContact || !employer.privacyEmail || !employer.privacyPhone) throw new Error('Completa identidad patronal, domicilio y contacto de privacidad antes de marcar el aviso como entregado.');
-      v.privacyNoticeVersion = PRIVACY_NOTICE_VERSION;
+      v.privacyNoticeVersion = currentNotice.version;
+      v.privacyNoticeHash = currentNotice.hash;
       v.privacyNoticeDeliveredAt = new Date().toISOString();
     }
     v.lastReviewedAt = new Date().toISOString();
@@ -362,7 +374,7 @@
     return { ledgerCount:ledger.length, alternativeCount:alt.length, incidentCount:incidents.length, trainingCount:trainings.length, profileCount:profilesList.length, company:companyData, implementation:impl };
   }
 
-  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, acknowledgePrivacyNotice, hasNoticeAcknowledged, noticeAcknowledgements, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addCorrection, corrections, addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, attendanceMirrors:() => list('attendance-mirror'), stats, localDateTimeValue, validCurp };
+  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, registerPrivacyNoticeHash, currentPrivacyNotice, acknowledgePrivacyNotice, hasNoticeAcknowledged, noticeAcknowledgements, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addCorrection, corrections, addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, attendanceMirrors:() => list('attendance-mirror'), stats, localDateTimeValue, validCurp };
   window.AsistiaCompliance = api;
 
   const C = window.AsistiaCore;
