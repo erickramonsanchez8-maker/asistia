@@ -111,7 +111,7 @@
     return /^[A-Z][AEIOUX][A-Z]{2}\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[HM][A-Z]{2}[B-DF-HJ-NP-TV-Z]{3}[A-Z0-9]\d$/.test(String(value || '').trim().toUpperCase());
   }
   async function appendLedger(action, payload, actor) {
-    ledgerQueue = ledgerQueue.then(async () => {
+    ledgerQueue = ledgerQueue.catch(() => {}).then(async () => {
       const current = (await list('ledger')).sort((a, b) => a.seq - b.seq);
       const keys = await signingKeys();
       const event = { action: String(action), payload: payload || {}, actor: actor || 'sistema' };
@@ -306,13 +306,21 @@
 
   const C = window.AsistiaCore;
   if (C) {
+    const originalVerifyEmployee = C.verifyEmployee.bind(C);
+    C.verifyEmployee = async (employeeNo, pin) => {
+      const employee = await originalVerifyEmployee(employeeNo, pin);
+      if (employee) window.__asistiaAuthContext = { employeeId:employee.id, employeeNo:employee.employeeNo, method:'PIN', verifiedAt:new Date().toISOString() };
+      return employee;
+    };
     const originalAttendance = C.recordAttendance.bind(C);
     C.recordAttendance = async (employeeId, type) => {
       const record = await originalAttendance(employeeId, type);
       const mode = await workMode(employeeId);
+      const auth = window.__asistiaAuthContext && window.__asistiaAuthContext.employeeId === employeeId ? window.__asistiaAuthContext : null;
+      const authenticationMethod = auth ? auth.method : 'sesion-local-no-identificada';
       try {
-        await save('attendance-mirror', Object.assign({}, record, { workMode:mode, source:'electrónico' }));
-        await appendLedger('attendance_' + type, Object.assign({}, record, { workMode:mode }), 'trabajador');
+        await save('attendance-mirror', Object.assign({}, record, { workMode:mode, authenticationMethod, source:'electrónico' }));
+        await appendLedger('attendance_' + type, Object.assign({}, record, { workMode:mode, authenticationMethod }), auth ? ('trabajador:' + auth.employeeNo + ':' + auth.method) : 'trabajador-sesion-local');
       } catch (error) {
         await save('ledger-exception', { id:crypto.randomUUID(), eventId:record.id, message:String(error.message || error), createdAt:new Date().toISOString() });
       }
@@ -350,6 +358,7 @@
     const originalVerifyFace = C.verifyFace.bind(C);
     C.verifyFace = async (...args) => {
       const employee = await originalVerifyFace(...args);
+      window.__asistiaAuthContext = { employeeId:employee.id, employeeNo:employee.employeeNo, method:'facial', verifiedAt:new Date().toISOString() };
       await appendLedger('facial_authentication', { employeeId:employee.id, employeeNo:employee.employeeNo }, 'sistema');
       return employee;
     };
