@@ -391,11 +391,13 @@
       if (!employer.legalName || (!employer.rfc && !employer.employerRegistration) || !employer.address || !employer.privacyContact || !employer.privacyEmail || !employer.privacyPhone) throw new Error('Completa primero la identidad patronal y el contacto de privacidad.');
       if (!setup.privacyNoticeDelivered || !(await hasNoticeAcknowledged(employeeId))) throw new Error('Antes de registrar biometría, entrega el aviso de privacidad y pide al trabajador confirmar su recepción en Mi jornada.');
       const employee = (await C.employees()).find(x=>x.id===employeeId);
-      const result = await originalRegisterFace(employeeId, descriptors, employeePin);
+      const notice = await currentPrivacyNotice();
+      const result = await originalRegisterFace(employeeId, descriptors, employeePin, { version:notice.version, hash:notice.hash });
       await appendLedger('biometric_consent_recorded', {
         employeeId, employeeNo:employee && employee.employeeNo || '',
         consentAt:new Date().toISOString(),
-        noticeVersion:'ASISTIA-AVISO-BIOMETRICO-2026-12-17',
+        noticeVersion:notice.version,
+        noticeHash:notice.hash,
         purpose:'Autenticación 1:1 para registro de jornada laboral',
         method:'PIN individual + confirmación expresa en pantalla',
         alternative:'PIN disponible'
