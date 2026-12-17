@@ -509,8 +509,10 @@
       let record = (await C.allRecords()).find(r => r.id === recordId);
       if (!record) { const alt=(await alternatives()).find(r=>r.id===recordId); if(alt) record=Object.assign({},alt,{createdAt:alt.originalAt}); }
       if (!record) throw new Error('No se encontró el registro seleccionado.');
-      const age = Date.now() - new Date(record.createdAt).getTime();
-      if (!Number.isFinite(age) || age < 0 || age > 15 * 24 * 60 * 60 * 1000) throw new Error('El plazo para solicitar aclaración de este registro (15 días) ha concluido.');
+      const recordDate = new Date(record.createdAt);
+      const deadline = new Date(recordDate.getFullYear(),recordDate.getMonth(),recordDate.getDate()+15,23,59,59,999).getTime();
+      const now = Date.now();
+      if (!Number.isFinite(recordDate.getTime()) || now < recordDate.getTime() || now > deadline) throw new Error('El plazo de 15 días naturales para solicitar aclaración de este registro ha concluido.');
       const item = await originalClarification(employeeId, recordId, message);
       await appendLedger('clarification_requested', item, 'trabajador');
       return item;
