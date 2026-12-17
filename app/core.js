@@ -394,7 +394,14 @@
 
   async function backup(password) {
     if (String(password || '').length < 10) throw new Error('La contraseña del respaldo debe tener al menos 10 caracteres.');
-    const payload = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), meta: await all('meta'), employees: await all('employees'), records: await all('records'), clarifications: await all('clarifications'), audit: await all('audit') });
+    const [meta, storedEmployees, records, clarifications, audit] = await Promise.all([all('meta'), all('employees'), all('records'), all('clarifications'), all('audit')]);
+    const safeMeta = meta.filter(x => x.key !== 'biometric-encryption-key');
+    const employees = await Promise.all(storedEmployees.map(async employee => {
+      const copy = Object.assign({}, employee);
+      if (copy.faceTemplate && copy.faceTemplate.encrypted) copy.faceTemplate = await decryptFaceTemplate(copy.faceTemplate);
+      return copy;
+    }));
+    const payload = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), meta:safeMeta, employees, records, clarifications, audit });
     const salt = randomBytes(16), iv = randomBytes(12);
     const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveKey']);
     const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
@@ -412,6 +419,12 @@
     try { data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(file.iv) }, key, fromB64(file.data)); } catch { throw new Error('Contraseña incorrecta o respaldo dañado.'); }
     const p = JSON.parse(decoder.decode(data));
     if (p.version !== 1 || !Array.isArray(p.meta) || !Array.isArray(p.employees) || !Array.isArray(p.records) || !Array.isArray(p.clarifications) || !Array.isArray(p.audit) || !p.meta.some(x => x.key === 'settings')) throw new Error('El respaldo no contiene una estructura ASISTIA válida.');
+    p.meta = p.meta.filter(x => x.key !== 'biometric-encryption-key');
+    p.employees = await Promise.all(p.employees.map(async employee => {
+      const copy = Object.assign({}, employee);
+      if (copy.faceTemplate && !copy.faceTemplate.encrypted) copy.faceTemplate = await encryptFaceTemplate(copy.faceTemplate);
+      return copy;
+    }));
     const db = await openDB();
     try {
       const tx = db.transaction(['meta', 'employees', 'records', 'clarifications', 'audit'], 'readwrite');
