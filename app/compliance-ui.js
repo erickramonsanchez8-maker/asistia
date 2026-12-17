@@ -1,0 +1,312 @@
+'use strict';
+(() => {
+  const C = window.AsistiaCore;
+  const L = window.AsistiaCompliance;
+  const root = document.getElementById('app');
+  if (!C || !L || !root) return;
+  let decorating = false;
+
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const fmt = value => value ? new Intl.DateTimeFormat('es-MX',{day:'2-digit',month:'short',year:'numeric'}).format(new Date(value)) : '—';
+  const fmtDateTime = value => value ? new Intl.DateTimeFormat('es-MX',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date(value)) : '—';
+  const localInput = () => L.localDateTimeValue(new Date());
+  const types = { entrada:'Entrada', inicio_comida:'Inicio de descanso', fin_comida:'Fin de descanso', salida:'Salida' };
+  const incidentNames = { omision_marcacion:'Omisión de marcación', falla_tecnica:'Falla técnica', inasistencia_justificada:'Inasistencia justificada', vacaciones:'Vacaciones', incapacidad:'Incapacidad', comision:'Comisión de trabajo', descanso:'Descanso', otra:'Otra incidencia' };
+  const toast = (message, type) => {
+    let el = document.getElementById('toast');
+    if (!el) { el=document.createElement('div'); el.id='toast'; el.className='toast'; document.body.appendChild(el); }
+    el.className='toast '+(type||'info'); el.textContent=message; el.hidden=false;
+    clearTimeout(window.__asistiaLegalToast);
+    window.__asistiaLegalToast=setTimeout(()=>{el.hidden=true;},5000);
+  };
+  function download(name, blob) {
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a'); a.href=url; a.download=name; a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }
+  function downloadJSON(name, data) {
+    download(name,new Blob([JSON.stringify(data,null,2)],{type:'application/json;charset=utf-8'}));
+  }
+  function csvCell(value) {
+    const s=String(value ?? '');
+    return '"' + s.replace(/"/g,'""').replace(/\r?\n/g,' ') + '"';
+  }
+  function downloadCSV(bundle) {
+    const headers=['Tipo','Fecha original','Fecha de captura','Empresa','RFC','Registro patronal','Centro de trabajo','Número empleado','Nombre trabajador','CURP','Puesto','Movimiento/incidencia','Modalidad','Origen','Motivo/observaciones','Horas trabajadas (min)','Horas ordinarias (min)','Horas extra estimadas (min)'];
+    const rows=[headers];
+    const emp=new Map(bundle.employees.map(e=>[e.id,e]));
+    const prof=new Map(bundle.profiles.map(p=>[p.employeeId,p]));
+    const hours=new Map(bundle.hours.map(h=>[h.employeeId+'|'+h.day,h]));
+    const add=(kind, employeeId, employeeNo, employeeName, day, at, captured, type, mode, source, detail)=>{
+      const p=prof.get(employeeId)||{};
+      const h=hours.get(employeeId+'|'+day)||{};
+      rows.push([kind,at,captured,bundle.company.legalName,bundle.company.rfc,bundle.company.employerRegistration,bundle.company.workCenter,employeeNo,employeeName,p.curp,p.position,type,mode,source,detail,h.workedMinutes??'',h.ordinaryMinutes??'',h.overtimeMinutes??'']);
+    };
+    bundle.records.forEach(r=>add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.day,r.createdAt,r.createdAt,types[r.type]||r.type,r.workMode||'presencial','Electrónico',''));
+    bundle.alternatives.forEach(r=>add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.originalDay,r.originalAt,r.capturedAt,types[r.type]||r.type,r.workMode,'Alternativo',r.reason));
+    bundle.incidents.forEach(r=>add('Incidencia',r.employeeId,r.employeeNo,r.employeeName,r.startDate,r.startDate,r.createdAt,incidentNames[r.category]||r.category,'','Incidencia',r.details+' · Hasta: '+r.endDate));
+    const csv='\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n');
+    download('ASISTIA-registro-laboral-'+new Date().toISOString().slice(0,10)+'.csv',new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  }
+  async function buildBundle() {
+    const [company,employees,profiles,records,alternatives,incidents,clarifications,ledger,verification,hours,trainings,implementation,stats,audit] = await Promise.all([
+      L.company(),C.employees(),L.profiles(),C.allRecords(),L.alternatives(),L.incidents(),C.clarifications(),L.exportVaultItems().then(a=>a.filter(x=>x.kind==='ledger').map(x=>x.object)),
+      L.verifyLedger(),L.hoursSummary(await C.allRecords()),L.trainings(),L.checklist(),L.stats(),C.audit()
+    ]);
+    return { format:'ASISTIA-REGISTRO-LABORAL', schemaVersion:1, exportedAt:new Date().toISOString(), timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'local', timestampSource:'reloj del dispositivo; no es sello de tiempo externo', company, employees, profiles, records, alternatives, incidents, clarifications, ledger, ledgerVerification:verification, hours, trainings, implementation, stats, audit };
+  }
+  async function buildIntegralBackup(password) {
+    const coreBackup=await C.backup(password);
+    const [vaultItems,ledger]=await Promise.all([L.exportVaultItems(),L.exportVaultItems().then(a=>a.filter(x=>x.kind==='ledger').map(x=>x.object))]);
+    const bundle={format:'ASISTIA-INTEGRAL-BACKUP',version:1,createdAt:new Date().toISOString(),coreBackup,compliance:{vaultItems,ledger}};
+    return L.addBackup(password,bundle);
+  }
+  function drawPdfPage(events, bundle, page, pages, totalRows) {
+    const W=1240,H=1754,canvas=document.createElement('canvas'); canvas.width=W; canvas.height=H;
+    const ctx=canvas.getContext('2d',{alpha:false});
+    ctx.fillStyle='#f1f5f9';ctx.fillRect(0,0,W,H);
+    const grad=ctx.createLinearGradient(0,0,W,280);grad.addColorStop(0,'#071a2d');grad.addColorStop(.65,'#103b59');grad.addColorStop(1,'#087c86');
+    ctx.fillStyle=grad;ctx.fillRect(0,0,W,270);
+    ctx.fillStyle='#fff';ctx.font='800 36px Arial';ctx.fillText('ASISTIA · REGISTRO ELECTRÓNICO',58,86);
+    ctx.font='800 28px Arial';ctx.fillText('JORNADA LABORAL',58,145);
+    ctx.fillStyle='#d4e8f2';ctx.font='17px Arial';ctx.fillText((bundle.company.legalName||'Persona empleadora')+' · RFC '+(bundle.company.rfc||'No capturado'),60,190);
+    ctx.fillText('Registro patronal: '+(bundle.company.employerRegistration||'No capturado')+' · Centro: '+(bundle.company.workCenter||'No capturado'),60,220);
+    ctx.textAlign='right';ctx.fillStyle='#fff';ctx.font='14px Arial';ctx.fillText('EMITIDO '+fmtDateTime(bundle.exportedAt),1180,64);ctx.fillText('PÁGINA '+(page+1)+' DE '+pages,1180,91);ctx.textAlign='left';
+    ctx.fillStyle='#102c46';ctx.fillRect(58,300,W-116,54);
+    const widths=[120,138,245,205,170,125,121];
+    const labels=['FECHA','NÚMERO','TRABAJADOR','CURP','PUESTO','EVENTO','HORA'];
+    let x=58;labels.forEach((s,i)=>{ctx.fillStyle='#d8edf5';ctx.font='800 12px Arial';ctx.fillText(s,x+9,333);x+=widths[i];});
+    const profileMap=new Map(bundle.profiles.map(p=>[p.employeeId,p]));
+    const rowH=74;
+    events.forEach((e,i)=>{
+      const y=354+i*rowH;ctx.fillStyle=i%2?'#e9f0f5':'#fff';ctx.fillRect(58,y,W-116,rowH);
+      ctx.strokeStyle='#d6e1e8';ctx.beginPath();ctx.moveTo(58,y+rowH);ctx.lineTo(W-58,y+rowH);ctx.stroke();
+      const p=profileMap.get(e.employeeId)||{};
+      const values=[fmt(e.day||e.originalDay||e.startDate),e.employeeNo||'',e.employeeName||'',p.curp||'Pendiente',p.position||'Pendiente',e.displayType||types[e.type]||incidentNames[e.category]||e.type,e.displayTime||new Intl.DateTimeFormat('es-MX',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(e.at||e.originalAt||e.createdAt))];
+      let xx=58;
+      values.forEach((v,j)=>{
+        ctx.save();ctx.beginPath();ctx.rect(xx+6,y+6,widths[j]-12,rowH-12);ctx.clip();
+        ctx.fillStyle=j===5?'#0c6579':'#243e53';ctx.font=j===2?'600 13px Arial':'12px Arial';
+        let str=String(v);while(str.length>3&&ctx.measureText(str).width>widths[j]-20)str=str.slice(0,-2)+'…';
+        ctx.fillText(str,xx+9,y+29);if(j===2||j===3||j===4){ctx.font='10px Arial';ctx.fillStyle='#657e91';}
+        ctx.restore();xx+=widths[j];
+      });
+      if(e.source==='Alternativo'||e.source==='Incidencia'){
+        ctx.fillStyle='#60798b';ctx.font='10px Arial';ctx.fillText((e.source||'')+' · '+String(e.detail||'').slice(0,115),67,y+54);
+      } else {
+        ctx.fillStyle='#60798b';ctx.font='10px Arial';ctx.fillText((e.workMode==='teletrabajo'?'Teletrabajo':'Presencial')+' · '+(e.source||'Electrónico')+' · '+(e.captureAt?'capturado '+fmtDateTime(e.captureAt):''),67,y+54);
+      }
+    });
+    const fy=1645;ctx.strokeStyle='#cbd8e0';ctx.beginPath();ctx.moveTo(58,fy);ctx.lineTo(W-58,fy);ctx.stroke();
+    ctx.fillStyle='#526c80';ctx.font='12px Arial';ctx.fillText('Registros incluidos: '+totalRows+' · Cadena criptográfica: '+(bundle.ledgerVerification.valid?'verificada':'REVISAR'),58,fy+28);
+    ctx.fillText('El cálculo de horas es estimado según la jornada configurada y no sustituye la revisión de nómina/contrato.',58,fy+51);
+    ctx.fillText('Hora de origen: reloj local del dispositivo · Zona: '+bundle.timezone,58,fy+74);
+    return canvas;
+  }
+  function canvasJpeg(canvas) {
+    return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?blob.arrayBuffer().then(buf=>resolve(new Uint8Array(buf))).catch(reject):reject(new Error('No se pudo generar el PDF.')),'image/jpeg',0.92));
+  }
+  function imagePdf(images) {
+    const parts=[];let offset=0;const offsets=[];
+    const append=b=>{parts.push(b);offset+=b.length;};
+    const text=s=>append(new TextEncoder().encode(s));
+    text('%PDF-1.4\n%ASISTIA\n');
+    const count=2+images.length*3;offsets[1]=offset;text('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+    offsets[2]=offset;text('2 0 obj\n<< /Type /Pages /Kids ['+images.map((_,i)=>(3+i*3)+' 0 R').join(' ')+'] /Count '+images.length+' >>\nendobj\n');
+    images.forEach((jpeg,i)=>{
+      const p=3+i*3,im=p+1,co=p+2;offsets[p]=offset;text(p+' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 '+im+' 0 R >> >> /Contents '+co+' 0 R >>\nendobj\n');
+      offsets[im]=offset;text(im+' 0 obj\n<< /Type /XObject /Subtype /Image /Width 1240 /Height 1754 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpeg.length+' >>\nstream\n');append(jpeg);text('\nendstream\nendobj\n');
+      const stream=new TextEncoder().encode('q\n595.28 0 0 841.89 0 0 cm\n/Im0 Do\nQ\n');offsets[co]=offset;text(co+' 0 obj\n<< /Length '+stream.length+' >>\nstream\n');append(stream);text('endstream\nendobj\n');
+    });
+    const xref=offset;text('xref\n0 '+(count+1)+'\n0000000000 65535 f \n');for(let i=1;i<=count;i++)text(String(offsets[i]).padStart(10,'0')+' 00000 n \n');
+    text('trailer\n<< /Size '+(count+1)+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF');
+    return new Blob(parts,{type:'application/pdf'});
+  }
+  async function downloadPDF(bundle) {
+    const records=bundle.records.map(r=>({employeeId:r.employeeId,employeeNo:r.employeeNo,employeeName:r.employeeName,day:r.day,type:r.type,at:r.createdAt,captureAt:r.createdAt,workMode:r.workMode||'presencial',source:'Electrónico'}))
+      .concat(bundle.alternatives.map(r=>({employeeId:r.employeeId,employeeNo:r.employeeNo,employeeName:r.employeeName,day:r.originalDay,type:r.type,at:r.originalAt,captureAt:r.capturedAt,workMode:r.workMode,source:'Alternativo',detail:r.reason})))
+      .concat(bundle.incidents.map(r=>({employeeId:r.employeeId,employeeNo:r.employeeNo,employeeName:r.employeeName,day:r.startDate,type:r.category,at:r.startDate+'T00:00:00',captureAt:r.createdAt,source:'Incidencia',detail:r.details+' · Hasta '+r.endDate})))
+      .sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+    const events=records.map(r=>Object.assign({},r,{displayType:r.type==='incidencia'?incidentNames[r.category]:types[r.type]||incidentNames[r.type]||r.type,displayTime:r.source==='Incidencia'?'—':fmtDateTime(r.at)}));
+    const perPage=16,pages=Math.max(1,Math.ceil(events.length/perPage)),images=[];
+    for(let i=0;i<pages;i++) images.push(await canvasJpeg(drawPdfPage(events.slice(i*perPage,(i+1)*perPage),bundle,i,pages,events.length)));
+    download('ASISTIA-registro-electronico-'+new Date().toISOString().slice(0,10)+'.pdf',imagePdf(images));
+  }
+  function options(employees) {
+    return employees.map(e=>'<option value="'+esc(e.id)+'">'+esc(e.employeeNo+' · '+e.name)+'</option>').join('');
+  }
+  function injectCard(main, title, body, id) {
+    const el=document.createElement('section');el.className='card legal-panel';el.id=id||'legal-panel';el.innerHTML='<div class="legal-card-head"><span class="legal-kicker">ASISTIA · CUMPLIMIENTO</span><h2>'+title+'</h2></div>'+body;main.appendChild(el);
+  }
+  function employerPanel(company, checklist) {
+    return '<form id="legal-company-form" class="form-stack compact">'+
+      '<label for="legal-name">Razón social o nombre de la persona empleadora</label><input id="legal-name" maxlength="160" required value="'+esc(company.legalName)+'" placeholder="Razón social registrada">'+
+      '<label for="legal-rfc">RFC</label><input id="legal-rfc" maxlength="13" value="'+esc(company.rfc)+'" placeholder="RFC del patrón">'+
+      '<label for="legal-reg">Registro patronal (IMSS), cuando corresponda</label><input id="legal-reg" maxlength="30" value="'+esc(company.employerRegistration)+'" placeholder="Registro patronal">'+
+      '<label for="legal-center">Centro de trabajo / sucursal</label><input id="legal-center" maxlength="150" value="'+esc(company.workCenter)+'" placeholder="Nombre del centro de trabajo">'+
+      '<label for="legal-address">Domicilio del centro de trabajo</label><input id="legal-address" maxlength="240" value="'+esc(company.address)+'" placeholder="Domicilio completo">'+
+      '<label for="legal-state">Entidad federativa</label><input id="legal-state" maxlength="80" value="'+esc(company.state)+'" placeholder="Estado">'+
+      '<button class="btn primary full" type="submit">Guardar datos patronales</button></form>'+
+      '<div class="divider"></div><h3>Implementación en el centro de trabajo</h3>'+
+      '<p class="field-hint">Marca cada punto sólo cuando exista evidencia fuera de la aplicación.</p>'+
+      '<form id="legal-checklist-form" class="form-stack compact">'+
+      '<label class="legal-check"><input type="checkbox" id="legal-contract" '+(checklist.contractUpdated?'checked':'')+'> Contratos y reglamento actualizados para describir el sistema.</label>'+
+      '<label class="legal-check"><input type="checkbox" id="legal-privacy" '+(checklist.privacyNoticeDelivered?'checked':'')+'> Aviso de privacidad entregado a las personas trabajadoras.</label>'+
+      '<label class="legal-check"><input type="checkbox" id="legal-training" '+(checklist.trainingCompleted?'checked':'')+'> Personal capacitado para registrar, consultar e informar incidencias.</label>'+
+      '<label class="legal-check"><input type="checkbox" id="legal-alternative" '+(checklist.alternateProcedureDefined?'checked':'')+'> Procedimiento alternativo comunicado para fallas o imposibilidad de marcar.</label>'+
+      '<label class="legal-check"><input type="checkbox" id="legal-backup" '+(checklist.backupResponsibleAssigned?'checked':'')+'> Responsable y frecuencia de respaldos definidos.</label>'+
+      '<button class="btn secondary full" type="submit">Guardar lista de implementación</button></form>'+
+      '<div class="notice warning"><b>El software no sustituye estos actos patronales.</b> La modificación de contratos, la entrega del aviso de privacidad y la capacitación deben realizarse y conservarse con evidencia real.</div>';
+  }
+  function profilePanel(employees, profiles) {
+    const map=new Map(profiles.map(p=>[p.employeeId,p]));
+    if(!employees.length) return '<p class="muted">Registra primero a tu personal en la sección Personal.</p>';
+    return '<p class="field-hint">La CURP y el puesto son campos del expediente laboral. Completa una ficha por persona.</p>'+employees.map(e=>{
+      const p=map.get(e.id)||{};
+      return '<form class="legal-profile-form" data-employee-id="'+esc(e.id)+'"><div class="legal-profile-title"><b>'+esc(e.name)+'</b><small>'+esc(e.employeeNo)+'</small></div>'+
+        '<label>CURP</label><input name="curp" maxlength="18" autocapitalize="characters" value="'+esc(p.curp||'')+'" placeholder="18 caracteres">'+
+        '<label>Puesto o categoría</label><input name="position" maxlength="100" value="'+esc(p.position||'')+'" placeholder="Puesto de trabajo">'+
+        '<label>Fecha de ingreso</label><input name="hireDate" type="date" value="'+esc(p.hireDate||'')+'">'+
+        '<label>Minutos ordinarios programados por día</label><input name="dailyMinutes" type="number" min="0" max="1440" value="'+esc(p.dailyMinutes??480)+'">'+
+        '<label>Centro o modalidad habitual</label><input name="workCenter" maxlength="120" value="'+esc(p.workCenter||'')+'" placeholder="Sucursal / equipo">'+
+        '<label>Tipo de contrato</label><input name="contractType" maxlength="80" value="'+esc(p.contractType||'')+'" placeholder="Indeterminado, temporal, etc.">'+
+        '<label>Fecha de terminación (si aplica)</label><input name="separationDate" type="date" value="'+esc(p.separationDate||'')+'">'+
+        '<button class="btn secondary full" type="submit">Guardar ficha laboral</button></form>';
+    }).join('<div class="divider"></div>');
+  }
+  function recordsPanel(employees, stats, verification, trainings) {
+    return '<div class="legal-export-grid">'+
+      '<button class="btn primary" type="button" data-legal-export="pdf">PDF laboral</button>'+
+      '<button class="btn secondary" type="button" data-legal-export="json">Exportar JSON</button>'+
+      '<button class="btn secondary" type="button" data-legal-export="csv">Exportar CSV</button>'+
+      '<button class="btn secondary" type="button" data-legal-action="verify">Verificar integridad</button></div>'+
+      '<div class="legal-stats"><span><b>'+stats.ledgerCount+'</b> eventos firmados</span><span><b>'+stats.alternativeCount+'</b> alternativos</span><span><b>'+stats.incidentCount+'</b> incidencias</span></div>'+
+      '<div class="notice '+(verification.valid?'':'warning')+'"><b>Cadena de integridad:</b> '+(verification.valid?'verificada · '+verification.count+' eventos':'requiere revisión · '+(verification.brokenAt||'sin detalle'))+'. Las firmas son locales y no equivalen a un sello de tiempo certificado externo.</div>'+
+      '<div class="divider"></div><h3>Registro alternativo por contingencia</h3>'+
+      '<p class="field-hint">Utilízalo cuando una persona no pudo registrar en el sistema. Conserva la hora original y la hora de captura posterior como datos distintos. Requiere autorización administrativa.</p>'+
+      '<form id="legal-alt-form" class="form-stack compact"><label>Persona trabajadora</label><select name="employeeId" required><option value="">Selecciona</option>'+options(employees)+'</select>'+
+      '<label>Movimiento original</label><select name="type" required><option value="entrada">Entrada</option><option value="inicio_comida">Inicio de descanso</option><option value="fin_comida">Fin de descanso</option><option value="salida">Salida</option></select>'+
+      '<label>Fecha y hora en que ocurrió</label><input name="originalAt" type="datetime-local" value="'+localInput()+'" required>'+
+      '<label>Causa y evidencia disponible</label><textarea name="reason" maxlength="500" required placeholder="Describe la falla, omisión o imposibilidad y la evidencia que la respalda."></textarea>'+
+      '<button class="btn primary full" type="submit">Guardar registro alternativo</button></form>'+
+      '<div class="divider"></div><h3>Registrar incidencia laboral</h3>'+
+      '<form id="legal-incident-form" class="form-stack compact"><label>Persona trabajadora</label><select name="employeeId" required><option value="">Selecciona</option>'+options(employees)+'</select>'+
+      '<label>Tipo de incidencia</label><select name="category" required>'+Object.keys(incidentNames).map(k=>'<option value="'+k+'">'+incidentNames[k]+'</option>').join('')+'</select>'+
+      '<label>Fecha inicial</label><input name="startDate" type="date" required><label>Fecha final</label><input name="endDate" type="date" required>'+
+      '<label>Detalle / referencia documental</label><textarea name="details" maxlength="700" required placeholder="Describe la incidencia y, si existe, referencia del documento soporte."></textarea>'+
+      '<button class="btn primary full" type="submit">Guardar incidencia</button></form>'+
+      '<div class="divider"></div><h3>Capacitación del personal</h3>'+
+      '<form id="legal-training-form" class="form-stack compact"><label>Tema impartido</label><input name="title" maxlength="120" required placeholder="Uso del registro, incidencias y consulta">'+
+      '<label>Persona instructora</label><input name="instructor" maxlength="100" required><label>Fecha</label><input name="date" type="date" required>'+
+      '<label>Personas capacitadas</label><select name="employeeIds" multiple size="5" required>'+employees.map(e=>'<option value="'+esc(e.id)+'">'+esc(e.employeeNo+' · '+e.name)+'</option>').join('')+'</select>'+
+      '<button class="btn secondary full" type="submit">Guardar evidencia de capacitación</button></form>'+
+      '<p class="field-hint">'+trainings.length+' sesiones de capacitación registradas.</p>';
+  }
+  async function decorate() {
+    const main=root.querySelector('.main-content');
+    const nav=root.querySelector('.bottom-nav');
+    if(!main||!nav||main.querySelector('.legal-panel')||decorating) return;
+    const active=nav.querySelector('button.active');
+    const tab=active&&active.dataset.tab;
+    const admin=!!nav.querySelector('[data-tab="ajustes"]');
+    decorating=true;
+    try {
+      if(admin&&tab==='ajustes') {
+        const [company,checklist]=await Promise.all([L.company(),L.checklist()]);
+        if(main.isConnected&&!main.querySelector('.legal-panel')) injectCard(main,'Datos patronales y puesta en marcha',employerPanel(company,checklist),'legal-employer-panel');
+      } else if(admin&&tab==='empleados') {
+        const [employees,profiles]=await Promise.all([C.employees(),L.profiles()]);
+        if(main.isConnected&&!main.querySelector('.legal-panel')) injectCard(main,'Expediente laboral',profilePanel(employees,profiles),'legal-profile-panel');
+      } else if(admin&&tab==='registros') {
+        const [employees,stats,verification,trainings]=await Promise.all([C.employees(),L.stats(),L.verifyLedger(),L.trainings()]);
+        if(main.isConnected&&!main.querySelector('.legal-panel')) injectCard(main,'Herramientas de cumplimiento y exportación',recordsPanel(employees,stats,verification,trainings),'legal-records-panel');
+      } else if(!admin&&tab==='inicio') {
+        const employeeNo=root.querySelector('.user-chip small')?.textContent||'';
+        const employeeId=window.__asistiaLoggedEmployeeId||null;
+        const sessionName=root.querySelector('.user-chip b')?.textContent||'';
+        const emps=await C.employees();
+        const employee=emps.find(e=>e.name===sessionName)||emps.find(e=>employeeNo.includes(e.employeeNo));
+        if(employee&&main.isConnected&&!main.querySelector('.legal-panel')) {
+          const mode=await L.workMode(employee.id);
+          const body='<p class="field-hint">Selecciona modalidad presencial o teletrabajo. No se utiliza GPS.</p><label for="legal-workmode">Modalidad de la jornada</label><select id="legal-workmode" data-employee-id="'+esc(employee.id)+'"><option value="presencial" '+(mode==='presencial'?'selected':'')+'>Presencial</option><option value="teletrabajo" '+(mode==='teletrabajo'?'selected':'')+'>Teletrabajo</option></select><p class="field-hint">La modalidad queda asociada a los movimientos posteriores.</p>';
+          injectCard(main,'Modalidad de trabajo',body,'legal-workmode-panel');
+        }
+      }
+    } catch(error) { console.warn('ASISTIA: no se pudo mostrar el panel de cumplimiento.',error); }
+    decorating=false;
+  }
+  const observer=new MutationObserver(()=>{ if(!decorating) decorate(); });
+  observer.observe(root,{childList:true,subtree:true});
+  decorate();
+
+  document.addEventListener('change',async ev=>{
+    const select=ev.target.closest('#legal-workmode');
+    if(select){
+      try{await L.setWorkMode(select.dataset.employeeId,select.value);toast('Modalidad de trabajo guardada.','success');}
+      catch(error){toast(error.message,'error');}
+    }
+  });
+  document.addEventListener('submit',async ev=>{
+    const form=ev.target;
+    if(!form.id.startsWith('legal-')&&!form.classList.contains('legal-profile-form')) return;
+    ev.preventDefault();
+    try{
+      if(form.id==='legal-company-form'){
+        await L.saveCompany({legalName:form.querySelector('#legal-name').value,rfc:form.querySelector('#legal-rfc').value,employerRegistration:form.querySelector('#legal-reg').value,workCenter:form.querySelector('#legal-center').value,address:form.querySelector('#legal-address').value,state:form.querySelector('#legal-state').value});
+        toast('Datos patronales guardados y agregados a la bitácora.','success');return decorate();
+      }
+      if(form.id==='legal-checklist-form'){
+        await L.saveChecklist({contractUpdated:form.querySelector('#legal-contract').checked,privacyNoticeDelivered:form.querySelector('#legal-privacy').checked,trainingCompleted:form.querySelector('#legal-training').checked,alternateProcedureDefined:form.querySelector('#legal-alternative').checked,backupResponsibleAssigned:form.querySelector('#legal-backup').checked});
+        toast('Lista de implementación guardada. Conserva evidencia documental de cada punto.','success');return;
+      }
+      if(form.classList.contains('legal-profile-form')){
+        const employeeId=form.dataset.employeeId;const employee=(await C.employees()).find(e=>e.id===employeeId);
+        const data=Object.fromEntries(new FormData(form).entries());
+        await L.saveProfile(employeeId,data,employee);toast('Expediente laboral actualizado.','success');return;
+      }
+      if(form.id==='legal-alt-form'){
+        const pin=prompt('Confirma el PIN administrativo para autorizar el registro alternativo.');
+        if(pin===null)return;
+        if(!(await C.loginAdmin(pin)))throw new Error('PIN administrativo incorrecto.');
+        const employee=(await C.employees()).find(e=>e.id===form.elements.employeeId.value);
+        await L.addAlternative({originalAt:form.elements.originalAt.value,type:form.elements.type.value,reason:form.elements.reason.value},employee,'administración');
+        toast('Registro alternativo guardado con hora original y hora de captura.','success');form.reset();return decorate();
+      }
+      if(form.id==='legal-incident-form'){
+        const pin=prompt('Confirma el PIN administrativo para registrar la incidencia.');
+        if(pin===null)return;
+        if(!(await C.loginAdmin(pin)))throw new Error('PIN administrativo incorrecto.');
+        const employee=(await C.employees()).find(e=>e.id===form.elements.employeeId.value);
+        await L.addIncident({category:form.elements.category.value,startDate:form.elements.startDate.value,endDate:form.elements.endDate.value,details:form.elements.details.value},employee,'administración');
+        toast('Incidencia agregada a la bitácora.','success');form.reset();return decorate();
+      }
+      if(form.id==='legal-training-form'){
+        const pin=prompt('Confirma el PIN administrativo para registrar la capacitación.');
+        if(pin===null)return;
+        if(!(await C.loginAdmin(pin)))throw new Error('PIN administrativo incorrecto.');
+        const ids=Array.from(form.elements.employeeIds.selectedOptions).map(o=>o.value);
+        await L.addTraining({title:form.elements.title.value,instructor:form.elements.instructor.value,date:form.elements.date.value,employeeIds:ids},await C.employees(),'administración');
+        toast('Capacitación registrada. Conserva listas de asistencia y materiales como evidencia.','success');form.reset();return decorate();
+      }
+    }catch(error){toast(error.message||'No se pudo completar la operación.','error');}
+  });
+  document.addEventListener('click',async ev=>{
+    const btn=ev.target.closest('[data-legal-export],[data-legal-action]');
+    if(!btn)return;
+    try{
+      if(btn.dataset.legalAction==='verify'){
+        const result=await L.verifyLedger();
+        toast(result.valid?'Cadena verificada: '+result.count+' eventos.':'Integridad no válida; revisar secuencia '+result.brokenAt+'.',result.valid?'success':'error');return;
+      }
+      const pin=prompt('Confirma el PIN administrativo para generar el documento de cumplimiento.');
+      if(pin===null)return;
+      if(!(await C.loginAdmin(pin)))throw new Error('PIN administrativo incorrecto.');
+      const bundle=await buildBundle();
+      await L.appendLedger('compliance_export_created',{type:btn.dataset.legalExport,createdAt:new Date().toISOString()},'administración');
+      if(btn.dataset.legalExport==='json') downloadJSON('ASISTIA-registro-laboral-'+new Date().toISOString().slice(0,10)+'.json',bundle);
+      else if(btn.dataset.legalExport==='csv') downloadCSV(bundle);
+      else if(btn.dataset.legalExport==='pdf') await downloadPDF(bundle);
+      toast('Documento de cumplimiento generado. Conserva una copia junto con los contratos y avisos correspondientes.','success');
+    }catch(error){toast(error.message||'No se pudo generar el documento.','error');}
+  });
+})();
