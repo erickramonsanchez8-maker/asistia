@@ -39,42 +39,93 @@
     });
   }
 
+  const ENCRYPTED_STORES = new Set(['employees','records','clarifications','audit']);
+  async function coreDataKey() {
+    const saved = await get('meta','core-data-key');
+    if (saved && saved.value) return saved.value;
+    const value = await crypto.subtle.generateKey({ name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
+    await put('meta',{ key:'core-data-key', value });
+    return value;
+  }
+  function indexedFields(store, value) {
+    const fields = { id:value.id };
+    // Keep only the minimum index metadata required for daily sequencing and store indexes.
+    if (store === 'records') {
+      fields.employeeId=value.employeeId;
+      fields.day=value.day;
+      fields.type=value.type;
+      fields.createdAt=value.createdAt;
+    } else if (store === 'clarifications') {
+      fields.employeeId=value.employeeId;
+    }
+    return fields;
+  }
+  async function encodeStored(store, value) {
+    if (!ENCRYPTED_STORES.has(store)) return value;
+    const key=await coreDataKey();
+    const iv=randomBytes(12);
+    const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,encoder.encode(JSON.stringify(value)));
+    return Object.assign(indexedFields(store,value),{
+      __asistiaEncrypted:true,
+      encryptionVersion:1,
+      iv:toB64(iv),
+      ciphertext:toB64(new Uint8Array(data))
+    });
+  }
+  async function decodeStored(store, value) {
+    if (!ENCRYPTED_STORES.has(store) || !value || value.__asistiaEncrypted!==true) return value;
+    const key=await coreDataKey();
+    let plain;
+    try {
+      plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:fromB64(value.iv)},key,fromB64(value.ciphertext));
+      return JSON.parse(decoder.decode(plain));
+    } catch (_) {
+      throw new Error('No se pudo descifrar la base local de ASISTIA. No borres los datos del sitio; restaura un respaldo válido.');
+    }
+  }
+  async function writeRaw(store, method, value) {
+    const db=await openDB();
+    try {
+      const tx=db.transaction(store,'readwrite');
+      const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});
+      const req=requestResult(tx.objectStore(store)[method](value));
+      const [result]=await Promise.all([req,done]);
+      return result;
+    } finally { db.close(); }
+  }
   async function get(store, key) {
     const db = await openDB();
+    let stored;
     try {
       const tx = db.transaction(store, 'readonly');
-      return await requestResult(tx.objectStore(store).get(key));
+      stored = await requestResult(tx.objectStore(store).get(key));
     } finally { db.close(); }
+    const value=await decodeStored(store,stored);
+    // One-time migration of legacy plaintext entries to encrypted envelopes.
+    if (stored && ENCRYPTED_STORES.has(store) && stored.__asistiaEncrypted!==true) await put(store,value);
+    return value;
   }
-
   async function all(store) {
     const db = await openDB();
+    let stored;
     try {
       const tx = db.transaction(store, 'readonly');
-      return await requestResult(tx.objectStore(store).getAll());
+      stored = await requestResult(tx.objectStore(store).getAll());
     } finally { db.close(); }
+    const values=await Promise.all(stored.map(item=>decodeStored(store,item)));
+    if (ENCRYPTED_STORES.has(store)) {
+      const legacy=stored.filter(item=>item && item.__asistiaEncrypted!==true);
+      for (const item of legacy) await put(store,item);
+    }
+    return values;
   }
-
   async function put(store, value) {
-    const db = await openDB();
-    try {
-      const tx = db.transaction(store, 'readwrite');
-      const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
-      const request = requestResult(tx.objectStore(store).put(value));
-      const [result] = await Promise.all([request, done]);
-      return result;
-    } finally { db.close(); }
+    const stored=await encodeStored(store,value);
+    return writeRaw(store,'put',stored);
   }
-
   async function add(store, value) {
-    const db = await openDB();
-    try {
-      const tx = db.transaction(store, 'readwrite');
-      const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
-      const request = requestResult(tx.objectStore(store).add(value));
-      const [result] = await Promise.all([request, done]);
-      return result;
-    } finally { db.close(); }
+    const stored=await encodeStored(store,value);
+    return writeRaw(store,'add',stored);
   }
 
   async function remove(store, key) {
