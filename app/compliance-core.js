@@ -187,6 +187,10 @@
     return listItems.some(x=>x.employeeId===employeeId&&x.noticeVersion===PRIVACY_NOTICE_VERSION);
   }
   async function acknowledgePrivacyNotice(employeeId) {
+    const employer = await company();
+    const setup = await checklist();
+    if (!employer.legalName || (!employer.rfc && !employer.employerRegistration) || !employer.address || !employer.privacyContact || !employer.privacyEmail || !employer.privacyPhone) throw new Error('Administración debe completar la identidad y el contacto de privacidad antes de confirmar la entrega.');
+    if (!setup.privacyNoticeDelivered) throw new Error('La empresa debe entregar el aviso de privacidad y marcar la entrega en Ajustes antes de solicitar acuse individual.');
     const auth = window.__asistiaAuthContext;
     if (!auth || auth.employeeId !== employeeId || !['PIN','facial'].includes(auth.method)) throw new Error('Vuelve a identificarte con tu PIN antes de confirmar la recepción del aviso.');
     const already = await hasNoticeAcknowledged(employeeId);
@@ -269,6 +273,12 @@
   async function checklist() { return await get('implementation', 'implementation') || { id: 'implementation', contractUpdated: false, privacyNoticeDelivered: false, trainingCompleted: false, alternateProcedureDefined: false, backupResponsibleAssigned: false, lastReviewedAt: null }; }
   async function saveChecklist(data) {
     const v = Object.assign(await checklist(), data || {});
+    if (v.privacyNoticeDelivered) {
+      const employer = await company();
+      if (!employer.legalName || (!employer.rfc && !employer.employerRegistration) || !employer.address || !employer.privacyContact || !employer.privacyEmail || !employer.privacyPhone) throw new Error('Completa identidad patronal, domicilio y contacto de privacidad antes de marcar el aviso como entregado.');
+      v.privacyNoticeVersion = PRIVACY_NOTICE_VERSION;
+      v.privacyNoticeDeliveredAt = new Date().toISOString();
+    }
     v.lastReviewedAt = new Date().toISOString();
     await save('implementation', v);
     await appendLedger('implementation_checklist_updated', v);
@@ -366,7 +376,7 @@
     C.registerFace = async (employeeId, descriptors, employeePin) => {
       const employer = await company();
       const setup = await checklist();
-      if (!employer.legalName || (!employer.rfc && !employer.employerRegistration)) throw new Error('Completa primero la identidad patronal.');
+      if (!employer.legalName || (!employer.rfc && !employer.employerRegistration) || !employer.address || !employer.privacyContact || !employer.privacyEmail || !employer.privacyPhone) throw new Error('Completa primero la identidad patronal y el contacto de privacidad.');
       if (!setup.privacyNoticeDelivered || !(await hasNoticeAcknowledged(employeeId))) throw new Error('Antes de registrar biometría, entrega el aviso de privacidad y pide al trabajador confirmar su recepción en Mi jornada.');
       const employee = (await C.employees()).find(x=>x.id===employeeId);
       const result = await originalRegisterFace(employeeId, descriptors, employeePin);
@@ -419,7 +429,7 @@
       const employee = (await C.employees()).find(x=>x.id===employeeId);
       const employer = await company();
       const legalProfile = await profile(employeeId);
-      if(!employer.legalName || (!employer.rfc && !employer.employerRegistration)) throw new Error('Antes de marcar, administración debe completar razón social y RFC o registro patronal en Ajustes.');
+      if(!employer.legalName || (!employer.rfc && !employer.employerRegistration) || !employer.address || !employer.privacyContact || !employer.privacyEmail || !employer.privacyPhone) throw new Error('Antes de marcar, administración debe completar los datos patronales y contacto de privacidad en Ajustes.');
       if(!employee || !legalProfile.curp || !validCurp(legalProfile.curp) || !legalProfile.position) throw new Error('Antes de marcar, administración debe completar CURP y puesto del trabajador en Personal.');
       if(!(await hasNoticeAcknowledged(employeeId))) throw new Error('Antes de marcar, confirma que recibiste el aviso de privacidad en Mi jornada.');
       let record;
@@ -459,7 +469,8 @@
     const originalAddEmployee = C.addEmployee.bind(C);
     C.addEmployee = async (...args) => {
       const employer = await company();
-      if (!employer.legalName || (!employer.rfc && !employer.employerRegistration) || !employer.address || !employer.privacyEmail || !employer.privacyContact || !employer.privacyPhone) {
+      const setup = await checklist();
+      if (!employer.legalName || (!employer.rfc && !employer.employerRegistration) || !employer.address || !employer.privacyEmail || !employer.privacyContact || !employer.privacyPhone || !setup.privacyNoticeDelivered) {
         throw new Error('Completa primero los datos patronales y el contacto de privacidad en Ajustes.');
       }
       const employee = await originalAddEmployee(...args);
