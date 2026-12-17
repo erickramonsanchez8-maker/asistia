@@ -50,11 +50,11 @@
     download('ASISTIA-registro-laboral-'+new Date().toISOString().slice(0,10)+'.csv',new Blob([csv],{type:'text/csv;charset=utf-8'}));
   }
   async function buildBundle() {
-    const [company,employees,profiles,records,alternatives,incidents,clarifications,ledger,verification,hours,trainings,implementation,stats,audit,mirrors] = await Promise.all([
-      L.company(),C.employees(),L.profiles(),C.allRecords(),L.alternatives(),L.incidents(),C.clarifications(),L.exportVaultItems().then(a=>a.filter(x=>x.kind==='ledger').map(x=>x.object)),
+    const [company,employees,profiles,records,alternatives,incidents,clarifications,corrections,ledger,verification,hours,trainings,implementation,stats,audit,mirrors] = await Promise.all([
+      L.company(),C.employees(),L.profiles(),C.allRecords(),L.alternatives(),L.incidents(),C.clarifications(),L.corrections(),L.exportVaultItems().then(a=>a.filter(x=>x.kind==='ledger').map(x=>x.object)),
       L.verifyLedger(),L.hoursSummary(await C.allRecords()),L.trainings(),L.checklist(),L.stats(),C.audit(),L.attendanceMirrors()
     ]);
-    return { format:'ASISTIA-REGISTRO-LABORAL', schemaVersion:1, exportedAt:new Date().toISOString(), timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'local', timestampSource:'reloj del dispositivo; no es sello de tiempo externo', company, employees, profiles, records, attendanceMirrors:mirrors, alternatives, incidents, clarifications, ledger, ledgerVerification:verification, hours, trainings, implementation, stats, audit };
+    return { format:'ASISTIA-REGISTRO-LABORAL', schemaVersion:1, exportedAt:new Date().toISOString(), timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'local', timestampSource:'reloj del dispositivo; no es sello de tiempo externo', company, employees, profiles, records, attendanceMirrors:mirrors, alternatives, incidents, clarifications, corrections, ledger, ledgerVerification:verification, hours, trainings, implementation, stats, audit };
   }
   async function buildIntegralBackup(password) {
     const coreBackup=await C.backup(password);
@@ -126,7 +126,8 @@
     return new Blob(parts,{type:'application/pdf'});
   }
   async function downloadPDF(bundle) {
-    const records=bundle.records.map(r=>({employeeId:r.employeeId,employeeNo:r.employeeNo,employeeName:r.employeeName,day:r.day,type:r.type,at:r.createdAt,captureAt:r.createdAt,workMode:r.workMode||'presencial',source:'Electrónico'}))
+    const mirrorMap=new Map((bundle.attendanceMirrors||[]).map(r=>[r.id,r]));
+    const records=bundle.records.map(r=>{const m=mirrorMap.get(r.id)||{};return {employeeId:r.employeeId,employeeNo:r.employeeNo,employeeName:r.employeeName,day:r.day,type:r.type,at:r.createdAt,captureAt:r.createdAt,workMode:m.workMode||'presencial',authenticationMethod:m.authenticationMethod||'PIN no identificado',source:'Electrónico'};})
       .concat(bundle.alternatives.map(r=>({employeeId:r.employeeId,employeeNo:r.employeeNo,employeeName:r.employeeName,day:r.originalDay,type:r.type,at:r.originalAt,captureAt:r.capturedAt,workMode:r.workMode,source:'Alternativo',detail:r.reason})))
       .concat(bundle.incidents.map(r=>({employeeId:r.employeeId,employeeNo:r.employeeNo,employeeName:r.employeeName,day:r.startDate,type:r.category,at:r.startDate+'T00:00:00',captureAt:r.createdAt,source:'Incidencia',detail:r.details+' · Hasta '+r.endDate})))
       .sort((a,b)=>String(a.at).localeCompare(String(b.at)));
@@ -229,6 +230,11 @@
       } else if(admin&&tab==='registros') {
         const [employees,stats,verification,trainings]=await Promise.all([C.employees(),L.stats(),L.verifyLedger(),L.trainings()]);
         if(main.isConnected&&!main.querySelector('.legal-panel')) injectCard(main,'Herramientas de cumplimiento y exportación',recordsPanel(employees,stats,verification,trainings),'legal-records-panel');
+      } else if(admin&&tab==='aclaraciones') {
+        const items=await C.clarifications();
+        const pending=items.filter(x=>x.status==='pendiente');
+        const body=pending.length ? '<form id="legal-correction-form" class="form-stack compact"><label>Solicitud</label><select name="clarificationId" required>'+pending.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.employeeNo+' · '+fmt(x.createdAt)+' · '+x.message.slice(0,70))+'</option>').join('')+'</select><label>Resolución</label><select name="decision" required><option value="aceptada">Aclaración aceptada</option><option value="no_procede">No procede</option></select><label>Resolución / detalle de corrección</label><textarea name="details" minlength="8" maxlength="700" required placeholder="Explica la corrección o los motivos de improcedencia. No se modifica el registro original."></textarea><button class="btn primary full" type="submit">Registrar resolución inalterable</button></form>' : '<p class="field-hint">No hay solicitudes pendientes de resolución.</p>';
+        if(main.isConnected&&!main.querySelector('.legal-panel')) injectCard(main,'Resolución de aclaraciones',body,'legal-correction-panel');
       } else if(!admin&&tab==='inicio') {
         const employeeNo=root.querySelector('.user-chip small')?.textContent||'';
         const employeeId=window.__asistiaLoggedEmployeeId||null;
@@ -306,6 +312,17 @@
         await C.restoreBackup(JSON.stringify(outer.coreBackup),form.elements.password.value,pin);
         toast('Respaldo integral restaurado. Cierra sesión y vuelve a entrar.','success');form.reset();return;
       }
+      if(form.id==='legal-correction-form'){
+        const pin=prompt('Confirma el PIN administrativo para resolver la solicitud.');
+        if(pin===null)return;
+        if(!(await C.loginAdmin(pin)))throw new Error('PIN administrativo incorrecto.');
+        const decision=form.elements.decision.value;
+        const details=form.elements.details.value.trim();
+        await C.reviewClarification(form.elements.clarificationId.value,pin,'Resolución: '+(decision==='aceptada'?'Aceptada. ':'No procede. ')+details);
+        await L.addCorrection(form.elements.clarificationId.value,decision,details,'administración');
+        toast('Resolución registrada sin modificar la marcación original.','success');
+        return decorate();
+      }
       if(form.id==='legal-training-form'){
         const pin=prompt('Confirma el PIN administrativo para registrar la capacitación.');
         if(pin===null)return;
@@ -327,8 +344,8 @@
       const pin=prompt('Confirma el PIN administrativo para generar el documento de cumplimiento.');
       if(pin===null)return;
       if(!(await C.loginAdmin(pin)))throw new Error('PIN administrativo incorrecto.');
-      const bundle=await buildBundle();
       await L.appendLedger('compliance_export_created',{type:btn.dataset.legalExport,createdAt:new Date().toISOString()},'administración');
+      const bundle=await buildBundle();
       if(btn.dataset.legalExport==='json') downloadJSON('ASISTIA-registro-laboral-'+new Date().toISOString().slice(0,10)+'.json',bundle);
       else if(btn.dataset.legalExport==='csv') downloadCSV(bundle);
       else if(btn.dataset.legalExport==='pdf') await downloadPDF(bundle);
