@@ -186,10 +186,10 @@
   }
   async function profiles() { return list('employee-profile'); }
   async function currentPrivacyNotice() { return await get('privacy-notice-current','privacy-notice-current'); }
-  async function registerPrivacyNoticeHash(hash) {
+  async function registerPrivacyNoticeHash(hash, metadata = {}) {
     const clean=String(hash||'').toLowerCase();
     if(!/^[a-f0-9]{64}$/.test(clean)) throw new Error('La huella del aviso de privacidad no es válida.');
-    const item={id:'privacy-notice-current',hash:clean,version:'ASISTIA-AVISO-PRIVACIDAD',generatedAt:new Date().toISOString()};
+    const item={id:'privacy-notice-current',hash:clean,version:'ASISTIA-AVISO-PRIVACIDAD',generatedAt:new Date().toISOString(),fileName:String(metadata.fileName||'aviso-privacidad'),mimeType:String(metadata.mimeType||'text/html'),fileSize:Number(metadata.fileSize)||0,source:String(metadata.source||'documento-final')};
     await save('privacy-notice-current',item);
     await appendLedger('privacy_notice_draft_generated',item,'administración');
     return item;
