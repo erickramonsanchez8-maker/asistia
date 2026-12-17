@@ -335,7 +335,7 @@
     return JSON.parse(decoder.decode(plain));
   }
 
-  async function registerFace(employeeId, descriptors, employeePin) {
+  async function registerFace(employeeId, descriptors, employeePin, noticeInfo = null) {
     const employee = await get('employees', employeeId);
     if (!employee || !employee.active) throw new Error('Empleado no disponible.');
     if (!employeePin || !(await verifyPasswordRecord(employeePin, employee.pin))) {
@@ -354,7 +354,7 @@
       }
     }
     const now = new Date().toISOString();
-    employee.faceTemplate = await encryptFaceTemplate({ version:1, descriptors:clean, threshold:0.52, enrolledAt:now, consentAt:now, consentNoticeVersion:'ASISTIA-AVISO-BIOMETRICO-2026-12-17', purpose:'Autenticación 1:1 para registro de jornada laboral', model:'face-api.js-0.22.2' });
+    employee.faceTemplate = await encryptFaceTemplate({ version:1, descriptors:clean, threshold:0.52, enrolledAt:now, consentAt:now, consentNoticeVersion:String(noticeInfo && noticeInfo.version || 'ASISTIA-AVISO-BIOMETRICO-2026-12-17'), consentNoticeHash:String(noticeInfo && noticeInfo.hash || ''), purpose:'Autenticación 1:1 para registro de jornada laboral', model:'face-api.js-0.22.2' });
     employee.biometric = null;
     await put('employees', employee);
     await logAudit('face_registered', 'Plantilla facial local registrada para ' + employee.employeeNo);
