@@ -305,7 +305,8 @@
         const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
         const hash=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,'0')).join('');
         await L.registerPrivacyNoticeHash(hash,{fileName:file.name,mimeType:file.type||'application/octet-stream',fileSize:file.size,source:'documento-final-cargado'});
-        toast('Huella SHA-256 del aviso final registrada: '+hash.slice(0,16)+'…','success');form.reset();return;
+        toast('Huella SHA-256 del aviso final registrada: '+hash.slice(0,16)+'… Se debe volver a marcar la entrega de esta versión y pedir un nuevo acuse a cada trabajador.','success');form.reset();
+        const panel=root.querySelector('#legal-employer-panel');if(panel)panel.remove();return decorate();
       }
       if(form.id==='legal-notice-ack-form'){
         const employeeId=form.dataset.employeeId;
@@ -316,7 +317,8 @@
       }
       if(form.id==='legal-company-form'){
         await L.saveCompany({legalName:form.querySelector('#legal-name').value,rfc:form.querySelector('#legal-rfc').value,employerRegistration:form.querySelector('#legal-reg').value,workCenter:form.querySelector('#legal-center').value,address:form.querySelector('#legal-address').value,state:form.querySelector('#legal-state').value,privacyContact:form.querySelector('#legal-privacy-contact').value,privacyEmail:form.querySelector('#legal-privacy-email').value,privacyPhone:form.querySelector('#legal-privacy-phone').value,privacyRetention:form.querySelector('#legal-privacy-retention').value,privacyBiometricRetention:form.querySelector('#legal-privacy-biometrics').value,privacyTransfers:form.querySelector('#legal-privacy-transfers').value,privacyLimits:form.querySelector('#legal-privacy-limits').value,privacyChanges:form.querySelector('#legal-privacy-changes').value,privacyRevocationProcedure:form.querySelector('#legal-privacy-revocation').value});
-        toast('Datos patronales guardados y agregados a la bitácora.','success');return decorate();
+        toast('Datos patronales guardados. Si cambiaron datos descritos en el aviso, se exigirá generar y entregar una nueva versión.','success');
+        const panel=root.querySelector('#legal-employer-panel');if(panel)panel.remove();return decorate();
       }
       if(form.id==='legal-checklist-form'){
         await L.saveChecklist({contractUpdated:form.querySelector('#legal-contract').checked,privacyNoticeDelivered:form.querySelector('#legal-privacy').checked,trainingCompleted:form.querySelector('#legal-training').checked,alternateProcedureDefined:form.querySelector('#legal-alternative').checked,backupResponsibleAssigned:form.querySelector('#legal-backup').checked});
