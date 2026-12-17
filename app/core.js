@@ -268,7 +268,12 @@
     return (await all('records')).filter(r => r.employeeId === employeeId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   async function addClarification(employeeId, recordId, message) {
-    const record = await get('records', recordId);
+    let record = await get('records', recordId);
+    if (!record && window.AsistiaCompliance) {
+      const alternatives = await window.AsistiaCompliance.alternatives();
+      const alt = alternatives.find(x => x.id === recordId);
+      if (alt) record = Object.assign({}, alt, { createdAt:alt.originalAt, day:alt.originalDay });
+    }
     const employee = await get('employees', employeeId);
     if (!record || !employee || record.employeeId !== employeeId) throw new Error('No se encontró el registro seleccionado.');
     const recordTime = Date.parse(record.createdAt);
