@@ -231,6 +231,12 @@
     if (!Number.isFinite(originalAt.getTime())) throw new Error('La fecha y hora original no son válidas.');
     const type = String(data.type || '');
     if (!['entrada', 'inicio_comida', 'fin_comida', 'salida'].includes(type)) throw new Error('Tipo de movimiento alternativo no válido.');
+    if (originalAt.getTime() > Date.now()) throw new Error('La hora original no puede estar en el futuro.');
+    const C = window.AsistiaCore;
+    const day = originalAt.getFullYear()+'-'+String(originalAt.getMonth()+1).padStart(2,'0')+'-'+String(originalAt.getDate()).padStart(2,'0');
+    const dayRecords = await C.getDailyRecords(employee.id, day);
+    if (dayRecords.some(e=>new Date(e.createdAt || e.originalAt).getTime()>originalAt.getTime())) throw new Error('No se puede insertar el registro alternativo antes de movimientos ya registrados. Utiliza una aclaración para documentar el caso.');
+    if (!C.nextActions(dayRecords).includes(type)) throw new Error('El movimiento alternativo no corresponde a la secuencia actual de la jornada.');
     const reason = String(data.reason || '').trim();
     if (reason.length < 10) throw new Error('Explica la causa del registro alternativo (mínimo 10 caracteres).');
     const item = {
