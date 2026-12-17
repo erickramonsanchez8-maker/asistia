@@ -227,10 +227,13 @@
   async function recordAttendance(employeeId, type) {
     const employee = await get('employees', employeeId);
     if (!employee || !employee.active) throw new Error('Empleado inactivo o no encontrado.');
-    const day = localDay();
+    const instant = new Date();
+    const day = localDay(instant);
     const record = {
       id: uuid(), employeeId, employeeNo: employee.employeeNo, employeeName: employee.name,
-      type, day, createdAt: new Date().toISOString(),
+      type, day, createdAt: instant.toISOString(),
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'local',
+      utcOffsetMinutes: instant.getTimezoneOffset(), clockSource: 'reloj del dispositivo',
       device: 'ASISTIA Móvil', immutable: true
     };
     const db = await openDB();
@@ -268,6 +271,9 @@
     const record = await get('records', recordId);
     const employee = await get('employees', employeeId);
     if (!record || !employee || record.employeeId !== employeeId) throw new Error('No se encontró el registro seleccionado.');
+    const recordTime = Date.parse(record.createdAt);
+    const age = Date.now() - recordTime;
+    if (!Number.isFinite(age) || age < 0 || age > 15 * 24 * 60 * 60 * 1000) throw new Error('El plazo para solicitar aclaración de este registro (15 días) ha concluido.');
     const clean = String(message || '').trim().slice(0, 700);
     if (clean.length < 8) throw new Error('Describe la aclaración con al menos 8 caracteres.');
     const item = { id: uuid(), employeeId, employeeNo: employee.employeeNo, recordId, message: clean, createdAt: new Date().toISOString(), status: 'pendiente', review: null };
