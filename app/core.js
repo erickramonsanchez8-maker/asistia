@@ -287,6 +287,7 @@
       utcOffsetMinutes: instant.getTimezoneOffset(), clockSource: 'reloj del dispositivo',
       device: 'ASISTIA Móvil', immutable: true
     };
+    const storedRecord = await encodeStored('records', record);
     const db = await openDB();
     try {
       const tx = db.transaction('records', 'readwrite');
@@ -304,7 +305,7 @@
           tx.abort();
           return;
         }
-        tx.objectStore('records').add(record);
+        tx.objectStore('records').add(storedRecord);
       };
       request.onerror = () => { validationError = request.error; tx.abort(); };
       await done;
@@ -312,6 +313,16 @@
     await logAudit('attendance_' + type, employee.employeeNo + ' · ' + record.createdAt, record.id);
     return record;
   }
+  async function insertContingencyRecord(record) {
+    if (!record || !record.id || !record.employeeId || !record.day || !record.createdAt || !record.type) throw new Error('El registro alternativo no contiene los datos mínimos para incorporarse.');
+    const employee=await get('employees',record.employeeId);
+    if(!employee || !employee.active) throw new Error('Empleado inactivo o no encontrado.');
+    const storedRecord=await encodeStored('records',record);
+    await writeRaw('records','add',storedRecord);
+    await logAudit('attendance_'+record.type,employee.employeeNo+' · '+record.createdAt,record.id);
+    return record;
+  }
+
   async function allRecords() {
     return (await all('records')).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
@@ -504,7 +515,7 @@
   window.AsistiaCore = {
     init, settings, setup, loginAdmin, changeAdminPin,
     addEmployee, employees, verifyEmployee, setEmployeePin, setEmployeeActive, changeEmployeePin,
-    getDailyRecords, nextActions, recordAttendance, allRecords, employeeRecords,
+    getDailyRecords, nextActions, recordAttendance, insertContingencyRecord, allRecords, employeeRecords,
     addClarification, clarifications, reviewClarification, audit,
     registerFace, verifyFace, removeFace, removeOwnFace,
     backup, restoreBackup, exportJSON, localDay, publicEmployee
