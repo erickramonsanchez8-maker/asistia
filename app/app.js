@@ -260,7 +260,7 @@
     return '<div class="clarification-card"><div class="clarification-head"><b>' + (admin ? esc(c.employeeNo) : 'Aclaración') + '</b><span class="state-pill ' + (c.status === 'pendiente' ? 'pending' : 'ok') + '">' + (c.status === 'pendiente' ? 'PENDIENTE' : 'REVISADA') + '</span></div><p>' + esc(c.message) + '</p><small>' + fmtDateTime(c.createdAt) + '</small>' +
       (c.review ? '<div class="review-note"><b>Revisión:</b> ' + esc(c.review.note || 'Revisada por administración') + '<small>' + fmtDateTime(c.review.at) + '</small></div>' : '') +
       (c.correction ? '<div class="review-note"><b>Resolución inalterable:</b> ' + esc(c.correction.decision === 'aceptada' ? 'Aceptada' : 'No procede') + '<p>' + esc(c.correction.details) + '</p><small>' + fmtDateTime(c.correction.createdAt) + '</small></div>' : '') +
-      (admin && c.status === 'pendiente' ? '<button type="button" class="btn small secondary" data-review="' + esc(c.id) + '">Marcar como revisada</button>' : '') + '</div>';
+      '</div>';
   }
   async function ask(title, description, type='text', placeholder='') {
     return new Promise(resolve => {
