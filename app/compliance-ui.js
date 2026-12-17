@@ -42,18 +42,19 @@
       const h=hours.get(employeeId+'|'+day)||{};
       rows.push([kind,at,captured,bundle.company.legalName,bundle.company.rfc,bundle.company.employerRegistration,bundle.company.workCenter,employeeNo,employeeName,p.curp,p.position,type,mode,source,detail,h.workedMinutes??'',h.ordinaryMinutes??'',h.overtimeMinutes??'']);
     };
-    bundle.records.forEach(r=>add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.day,r.createdAt,r.createdAt,types[r.type]||r.type,r.workMode||'presencial','Electrónico',''));
+    const mirrors=new Map((bundle.attendanceMirrors||[]).map(r=>[r.id,r]));
+    bundle.records.forEach(r=>{const m=mirrors.get(r.id)||{};add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.day,r.createdAt,r.createdAt,types[r.type]||r.type,m.workMode||'presencial','Electrónico','');});
     bundle.alternatives.forEach(r=>add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.originalDay,r.originalAt,r.capturedAt,types[r.type]||r.type,r.workMode,'Alternativo',r.reason));
     bundle.incidents.forEach(r=>add('Incidencia',r.employeeId,r.employeeNo,r.employeeName,r.startDate,r.startDate,r.createdAt,incidentNames[r.category]||r.category,'','Incidencia',r.details+' · Hasta: '+r.endDate));
     const csv='\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n');
     download('ASISTIA-registro-laboral-'+new Date().toISOString().slice(0,10)+'.csv',new Blob([csv],{type:'text/csv;charset=utf-8'}));
   }
   async function buildBundle() {
-    const [company,employees,profiles,records,alternatives,incidents,clarifications,ledger,verification,hours,trainings,implementation,stats,audit] = await Promise.all([
+    const [company,employees,profiles,records,alternatives,incidents,clarifications,ledger,verification,hours,trainings,implementation,stats,audit,mirrors] = await Promise.all([
       L.company(),C.employees(),L.profiles(),C.allRecords(),L.alternatives(),L.incidents(),C.clarifications(),L.exportVaultItems().then(a=>a.filter(x=>x.kind==='ledger').map(x=>x.object)),
-      L.verifyLedger(),L.hoursSummary(await C.allRecords()),L.trainings(),L.checklist(),L.stats(),C.audit()
+      L.verifyLedger(),L.hoursSummary(await C.allRecords()),L.trainings(),L.checklist(),L.stats(),C.audit(),L.attendanceMirrors()
     ]);
-    return { format:'ASISTIA-REGISTRO-LABORAL', schemaVersion:1, exportedAt:new Date().toISOString(), timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'local', timestampSource:'reloj del dispositivo; no es sello de tiempo externo', company, employees, profiles, records, alternatives, incidents, clarifications, ledger, ledgerVerification:verification, hours, trainings, implementation, stats, audit };
+    return { format:'ASISTIA-REGISTRO-LABORAL', schemaVersion:1, exportedAt:new Date().toISOString(), timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'local', timestampSource:'reloj del dispositivo; no es sello de tiempo externo', company, employees, profiles, records, attendanceMirrors:mirrors, alternatives, incidents, clarifications, ledger, ledgerVerification:verification, hours, trainings, implementation, stats, audit };
   }
   async function buildIntegralBackup(password) {
     const coreBackup=await C.backup(password);
@@ -73,8 +74,8 @@
     ctx.fillText('Registro patronal: '+(bundle.company.employerRegistration||'No capturado')+' · Centro: '+(bundle.company.workCenter||'No capturado'),60,220);
     ctx.textAlign='right';ctx.fillStyle='#fff';ctx.font='14px Arial';ctx.fillText('EMITIDO '+fmtDateTime(bundle.exportedAt),1180,64);ctx.fillText('PÁGINA '+(page+1)+' DE '+pages,1180,91);ctx.textAlign='left';
     ctx.fillStyle='#102c46';ctx.fillRect(58,300,W-116,54);
-    const widths=[120,138,245,205,170,125,121];
-    const labels=['FECHA','NÚMERO','TRABAJADOR','CURP','PUESTO','EVENTO','HORA'];
+    const widths=[90,100,185,160,120,145,90,105,129];
+    const labels=['FECHA','NÚMERO','TRABAJADOR','CURP','PUESTO','EVENTO','HORA','ORD. HH:MM','EXTRA HH:MM'];
     let x=58;labels.forEach((s,i)=>{ctx.fillStyle='#d8edf5';ctx.font='800 12px Arial';ctx.fillText(s,x+9,333);x+=widths[i];});
     const profileMap=new Map(bundle.profiles.map(p=>[p.employeeId,p]));
     const rowH=74;
@@ -82,7 +83,9 @@
       const y=354+i*rowH;ctx.fillStyle=i%2?'#e9f0f5':'#fff';ctx.fillRect(58,y,W-116,rowH);
       ctx.strokeStyle='#d6e1e8';ctx.beginPath();ctx.moveTo(58,y+rowH);ctx.lineTo(W-58,y+rowH);ctx.stroke();
       const p=profileMap.get(e.employeeId)||{};
-      const values=[fmt(e.day||e.originalDay||e.startDate),e.employeeNo||'',e.employeeName||'',p.curp||'Pendiente',p.position||'Pendiente',e.displayType||types[e.type]||incidentNames[e.category]||e.type,e.displayTime||new Intl.DateTimeFormat('es-MX',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(e.at||e.originalAt||e.createdAt))];
+      const h=(bundle.hours||[]).find(x=>x.employeeId===e.employeeId&&x.day===(e.day||e.originalDay||e.startDate))||{};
+      const hm=n=>String(Math.floor((Number(n)||0)/60)).padStart(2,'0')+':'+String((Number(n)||0)%60).padStart(2,'0');
+      const values=[fmt(e.day||e.originalDay||e.startDate),e.employeeNo||'',e.employeeName||'',p.curp||'Pendiente',p.position||'Pendiente',e.displayType||types[e.type]||incidentNames[e.category]||e.type,e.displayTime||new Intl.DateTimeFormat('es-MX',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(e.at||e.originalAt||e.createdAt)),hm(h.ordinaryMinutes),hm(h.overtimeMinutes)];
       let xx=58;
       values.forEach((v,j)=>{
         ctx.save();ctx.beginPath();ctx.rect(xx+6,y+6,widths[j]-12,rowH-12);ctx.clip();
@@ -156,7 +159,13 @@
       '<label class="legal-check"><input type="checkbox" id="legal-alternative" '+(checklist.alternateProcedureDefined?'checked':'')+'> Procedimiento alternativo comunicado para fallas o imposibilidad de marcar.</label>'+
       '<label class="legal-check"><input type="checkbox" id="legal-backup" '+(checklist.backupResponsibleAssigned?'checked':'')+'> Responsable y frecuencia de respaldos definidos.</label>'+
       '<button class="btn secondary full" type="submit">Guardar lista de implementación</button></form>'+
-      '<div class="notice warning"><b>El software no sustituye estos actos patronales.</b> La modificación de contratos, la entrega del aviso de privacidad y la capacitación deben realizarse y conservarse con evidencia real.</div>';
+      '<div class="notice warning"><b>El software no sustituye estos actos patronales.</b> La modificación de contratos, la entrega del aviso de privacidad y la capacitación deben realizarse y conservarse con evidencia real.</div>'+
+      '<div class="divider"></div><h3>Aviso de privacidad</h3><p class="field-hint">Antes de operar, adapta y entrega un aviso integral con identidad y domicilio del responsable, finalidades, datos tratados, transferencias, conservación, medios para ejercer derechos ARCO y contacto de privacidad.</p>'+
+      '<div class="notice subtle"><b>Tratamiento biométrico:</b> si se activa reconocimiento facial, informa expresamente que la plantilla biométrica es dato personal sensible, explica su finalidad exclusiva de autenticación para asistencia, almacenamiento, acceso, conservación y derechos de la persona. No utilices la plantilla para otros fines.</div>'+
+      '<div class="divider"></div><h3>Respaldo integral cifrado</h3>'+
+      '<form id="legal-backup-form" class="form-stack compact"><label>Contraseña (mínimo 12 caracteres)</label><input name="password" type="password" minlength="12" required autocomplete="new-password"><button class="btn primary full" type="submit">Crear respaldo integral</button></form>'+
+      '<form id="legal-restore-form" class="form-stack compact"><label>Archivo .asistia-integral</label><input name="file" type="file" accept=".asistia-integral,application/json" required><label>Contraseña del respaldo</label><input name="password" type="password" required><label>PIN administrativo</label><input name="pin" type="password" inputmode="numeric" minlength="6" maxlength="6" required><button class="btn danger full" type="submit">Restaurar respaldo integral</button></form>'+
+      '<p class="field-hint">El respaldo integral incluye la base de asistencia y la bóveda de cumplimiento. Conserva el archivo y la contraseña por separado.</p>';
   }
   function profilePanel(employees, profiles) {
     const map=new Map(profiles.map(p=>[p.employeeId,p]));
@@ -279,6 +288,23 @@
         const employee=(await C.employees()).find(e=>e.id===form.elements.employeeId.value);
         await L.addIncident({category:form.elements.category.value,startDate:form.elements.startDate.value,endDate:form.elements.endDate.value,details:form.elements.details.value},employee,'administración');
         toast('Incidencia agregada a la bitácora.','success');form.reset();return decorate();
+      }
+      if(form.id==='legal-backup-form'){
+        const pin=prompt('Confirma el PIN administrativo para crear el respaldo integral.');
+        if(pin===null)return;
+        if(!(await C.loginAdmin(pin)))throw new Error('PIN administrativo incorrecto.');
+        const file=await buildIntegralBackup(form.elements.password.value);
+        download('ASISTIA-integral-'+new Date().toISOString().slice(0,10)+'.asistia-integral',new Blob([JSON.stringify(file)],{type:'application/json'}));
+        toast('Respaldo integral cifrado generado. Guarda el archivo y la contraseña por separado.','success');form.reset();return;
+      }
+      if(form.id==='legal-restore-form'){
+        const file=form.elements.file.files[0];if(!file)throw new Error('Selecciona el respaldo integral.');
+        const pin=form.elements.pin.value;if(!(await C.loginAdmin(pin)))throw new Error('PIN administrativo incorrecto.');
+        if(!confirm('La restauración reemplazará los datos de asistencia y cumplimiento de este teléfono. ¿Continuar?'))return;
+        const outer=await L.restoreIntegralBackup(await file.text(),form.elements.password.value);
+        if(!outer.coreBackup)throw new Error('El archivo no contiene el respaldo principal de asistencia.');
+        await C.restoreBackup(JSON.stringify(outer.coreBackup),form.elements.password.value,pin);
+        toast('Respaldo integral restaurado. Cierra sesión y vuelve a entrar.','success');form.reset();return;
       }
       if(form.id==='legal-training-form'){
         const pin=prompt('Confirma el PIN administrativo para registrar la capacitación.');
