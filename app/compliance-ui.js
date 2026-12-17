@@ -156,7 +156,7 @@
     const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(html));
     const hash=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,'0')).join('');
     html=html.replace('<footer>','<p><b>Huella SHA-256 de control del borrador:</b> '+hash+'</p><footer>');
-    await L.registerPrivacyNoticeHash(hash);
+    await L.registerPrivacyNoticeHash(hash,{fileName:'ASISTIA-aviso-privacidad-'+hash.slice(0,12)+'.html',mimeType:'text/html',fileSize:new Blob([html]).size,source:'plantilla-generada'});
     download('ASISTIA-aviso-privacidad-'+hash.slice(0,12)+'.html',new Blob([html],{type:'text/html;charset=utf-8'}));
   }
   function options(employees) {
@@ -193,7 +193,7 @@
       '<label class="legal-check"><input type="checkbox" id="legal-backup" '+(checklist.backupResponsibleAssigned?'checked':'')+'> Responsable y frecuencia de respaldos definidos.</label>'+
       '<button class="btn secondary full" type="submit">Guardar lista de implementación</button></form>'+
       '<div class="notice warning"><b>El software no sustituye estos actos patronales.</b> La modificación de contratos, la entrega del aviso de privacidad y la capacitación deben realizarse y conservarse con evidencia real.</div>'+
-      '<div class="divider"></div><h3>Aviso de privacidad</h3><p class="field-hint">Genera un borrador con los datos de la empresa. Completa los campos de contacto, ajústalo a los tratamientos reales y entrégalo antes de recabar datos.</p><button class="btn secondary full" type="button" data-legal-action="privacy-notice">Generar borrador de aviso de privacidad</button>'+
+      '<div class="divider"></div><h3>Aviso de privacidad</h3><p class="field-hint">Genera el borrador, revisa su contenido y, si asesoría modifica el documento, sube la versión final ya aprobada para registrar su huella exacta antes de entregarla.</p><button class="btn secondary full" type="button" data-legal-action="privacy-notice">Generar borrador de aviso de privacidad</button><form id="legal-privacy-final-form" class="form-stack compact"><label>Documento final aprobado (PDF, HTML, DOCX u otro)</label><input name="file" type="file" required><button class="btn secondary full" type="submit">Registrar huella del aviso final</button></form>'+
       '<div class="notice subtle"><b>Tratamiento biométrico:</b> si se activa reconocimiento facial, informa expresamente que la plantilla biométrica es dato personal sensible, explica su finalidad exclusiva de autenticación para asistencia, almacenamiento, acceso, conservación y derechos de la persona. No utilices la plantilla para otros fines.</div>'+
       '<div class="divider"></div><h3>Respaldo integral cifrado</h3>'+
       '<form id="legal-backup-form" class="form-stack compact"><label>Contraseña (mínimo 12 caracteres)</label><input name="password" type="password" minlength="12" required autocomplete="new-password"><button class="btn primary full" type="submit">Crear respaldo integral</button></form>'+
@@ -300,6 +300,13 @@
     if(!form.id.startsWith('legal-')&&!form.classList.contains('legal-profile-form')) return;
     ev.preventDefault();
     try{
+      if(form.id==='legal-privacy-final-form'){
+        const file=form.elements.file.files[0];if(!file)throw new Error('Selecciona el aviso final aprobado.');
+        const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+        const hash=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,'0')).join('');
+        await L.registerPrivacyNoticeHash(hash,{fileName:file.name,mimeType:file.type||'application/octet-stream',fileSize:file.size,source:'documento-final-cargado'});
+        toast('Huella SHA-256 del aviso final registrada: '+hash.slice(0,16)+'…','success');form.reset();return;
+      }
       if(form.id==='legal-notice-ack-form'){
         const employeeId=form.dataset.employeeId;
         if(!form.elements.acknowledged.checked) throw new Error('Confirma primero que recibiste el aviso.');
