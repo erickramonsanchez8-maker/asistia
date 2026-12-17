@@ -46,15 +46,16 @@
     bundle.records.forEach(r=>{const m=mirrors.get(r.id)||{};add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.day,r.createdAt,r.createdAt,types[r.type]||r.type,m.workMode||'presencial','Electrónico','');});
     bundle.alternatives.forEach(r=>add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.originalDay,r.originalAt,r.capturedAt,types[r.type]||r.type,r.workMode,'Alternativo',r.reason));
     bundle.incidents.forEach(r=>add('Incidencia',r.employeeId,r.employeeNo,r.employeeName,r.startDate,r.startDate,r.createdAt,incidentNames[r.category]||r.category,'','Incidencia',r.details+' · Hasta: '+r.endDate));
+    (bundle.noticeAcknowledgements||[]).forEach(n=>add('Acuse de privacidad',n.employeeId,n.employeeNo,n.employeeName,n.deliveredAt.slice(0,10),n.deliveredAt,n.deliveredAt,'Recepción aviso · '+String(n.noticeHash||'').slice(0,12),'','Acuse individual','Versión '+n.noticeVersion));
     const csv='\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n');
     download('ASISTIA-registro-laboral-'+new Date().toISOString().slice(0,10)+'.csv',new Blob([csv],{type:'text/csv;charset=utf-8'}));
   }
   async function buildBundle() {
-    const [company,employees,profiles,records,alternatives,incidents,clarifications,corrections,ledger,verification,hours,trainings,implementation,stats,audit,mirrors] = await Promise.all([
-      L.company(),C.employees(),L.profiles(),C.allRecords(),L.alternatives(),L.incidents(),C.clarifications(),L.corrections(),L.exportVaultItems().then(a=>a.filter(x=>x.kind==='ledger').map(x=>x.object)),
+    const [company,employees,profiles,records,alternatives,incidents,clarifications,corrections,noticeAcknowledgements,privacyNotice,ledger,verification,hours,trainings,implementation,stats,audit,mirrors] = await Promise.all([
+      L.company(),C.employees(),L.profiles(),C.allRecords(),L.alternatives(),L.incidents(),C.clarifications(),L.corrections(),L.noticeAcknowledgements(),L.currentPrivacyNotice(),L.exportVaultItems().then(a=>a.filter(x=>x.kind==='ledger').map(x=>x.object)),
       L.verifyLedger(),L.hoursSummary(await C.allRecords()),L.trainings(),L.checklist(),L.stats(),C.audit(),L.attendanceMirrors()
     ]);
-    return { format:'ASISTIA-REGISTRO-LABORAL', schemaVersion:1, exportedAt:new Date().toISOString(), timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'local', timestampSource:'reloj del dispositivo; no es sello de tiempo externo', company, employees, profiles, records, attendanceMirrors:mirrors, alternatives, incidents, clarifications, corrections, ledger, ledgerVerification:verification, hours, trainings, implementation, stats, audit };
+    return { format:'ASISTIA-REGISTRO-LABORAL', schemaVersion:1, exportedAt:new Date().toISOString(), timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'local', timestampSource:'reloj del dispositivo; no es sello de tiempo externo', company, employees, profiles, records, attendanceMirrors:mirrors, alternatives, incidents, clarifications, corrections, noticeAcknowledgements, privacyNotice, ledger, ledgerVerification:verification, hours, trainings, implementation, stats, audit };
   }
   async function buildIntegralBackup(password) {
     const coreBackup=await C.backup(password);
@@ -130,6 +131,7 @@
     const records=bundle.records.map(r=>{const m=mirrorMap.get(r.id)||{};return {employeeId:r.employeeId,employeeNo:r.employeeNo,employeeName:r.employeeName,day:r.day,type:r.type,at:r.createdAt,captureAt:r.createdAt,workMode:m.workMode||'presencial',authenticationMethod:m.authenticationMethod||'PIN no identificado',source:'Electrónico'};})
       .concat(bundle.alternatives.map(r=>({employeeId:r.employeeId,employeeNo:r.employeeNo,employeeName:r.employeeName,day:r.originalDay,type:r.type,at:r.originalAt,captureAt:r.capturedAt,workMode:r.workMode,source:'Alternativo',detail:r.reason})))
       .concat(bundle.incidents.map(r=>({employeeId:r.employeeId,employeeNo:r.employeeNo,employeeName:r.employeeName,day:r.startDate,type:r.category,at:r.startDate+'T00:00:00',captureAt:r.createdAt,source:'Incidencia',detail:r.details+' · Hasta '+r.endDate})))
+      .concat((bundle.noticeAcknowledgements||[]).map(n=>({employeeId:n.employeeId,employeeNo:n.employeeNo,employeeName:n.employeeName,day:n.deliveredAt.slice(0,10),type:'privacy_notice',at:n.deliveredAt,captureAt:n.deliveredAt,source:'Acuse de privacidad',detail:'Versión '+n.noticeVersion+' · SHA-256 '+n.noticeHash})))
       .sort((a,b)=>String(a.at).localeCompare(String(b.at)));
     const events=records.map(r=>Object.assign({},r,{displayType:r.type==='incidencia'?incidentNames[r.category]:types[r.type]||incidentNames[r.type]||r.type,displayTime:r.source==='Incidencia'?'—':fmtDateTime(r.at)}));
     const perPage=16,pages=Math.max(1,Math.ceil(events.length/perPage)),images=[];
