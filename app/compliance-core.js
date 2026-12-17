@@ -145,7 +145,8 @@
   }
   async function company() { return await get('company', 'company') || { id: 'company', legalName: '', rfc: '', employerRegistration: '', workCenter: '', address: '', state: '', privacyContact:'', privacyEmail:'', privacyPhone:'', privacyRetention:'Los registros de jornada se conservarán como mínimo durante el último año y un año después de terminar la relación laboral. Los demás datos se conservarán por el plazo legal aplicable y se bloquearán o suprimirán al concluir su finalidad, sujeto a las responsabilidades y prescripciones legales.', privacyBiometricRetention:'La plantilla biométrica se conservará sólo mientras sea necesaria para la finalidad, exista relación laboral y se mantenga el consentimiento. Se eliminará al revocarse el consentimiento o concluir la finalidad, salvo obligación legal específica.', privacyTransfers:'No se realizan transferencias ordinarias mediante la aplicación. Los registros podrán entregarse a autoridades laborales, jurisdiccionales o competentes cuando exista obligación o requerimiento legal.', privacyLimits:'Para limitar uso o divulgación, envíe solicitud al contacto de privacidad señalado en este aviso.', privacyChanges:'Los cambios se comunicarán mediante correo electrónico y aviso interno; la versión vigente estará disponible en el centro de trabajo.', privacyRevocationProcedure:'Para retirar el consentimiento biométrico, comuníquese con el área de privacidad por correo o teléfono. La revocación no impide utilizar el número de empleado y PIN.', privacyNoticeVersion: 'ASISTIA-AVISO-PRIVACIDAD-2026-12-17' }; }
   async function saveCompany(data) {
-    const v = Object.assign(await company(), data || {});
+    const previousCompany = await company();
+    const v = Object.assign({}, previousCompany, data || {});
     v.legalName = String(v.legalName || '').trim().slice(0, 160);
     v.rfc = String(v.rfc || '').trim().toUpperCase();
     v.employerRegistration = String(v.employerRegistration || '').trim().toUpperCase();
@@ -163,6 +164,8 @@
     v.updatedAt = new Date().toISOString();
     await save('company', v);
     await appendLedger('company_profile_updated', { legalName: v.legalName, rfc: v.rfc, employerRegistration: v.employerRegistration });
+    const noticeFields=['legalName','rfc','employerRegistration','workCenter','address','privacyContact','privacyEmail','privacyPhone','privacyRetention','privacyBiometricRetention','privacyTransfers','privacyLimits','privacyChanges','privacyRevocationProcedure'];
+    if (noticeFields.some(key=>String(previousCompany[key]||'')!==String(v[key]||''))) await invalidatePrivacyNotice('Cambió la información del responsable o el tratamiento descrito en el aviso.');
     return v;
   }
   async function profile(employeeId) { return await get('employee-profile', employeeId) || { id: employeeId, employeeId, curp: '', position: '', hireDate: '', dailyMinutes: 480, workCenter: '', contractType: '', separationDate: '' }; }
@@ -185,10 +188,27 @@
     return v;
   }
   async function profiles() { return list('employee-profile'); }
-  async function currentPrivacyNotice() { return await get('privacy-notice-current','privacy-notice-current'); }
+  async function currentPrivacyNotice() {
+    const item=await get('privacy-notice-current','privacy-notice-current');
+    return item && /^[a-f0-9]{64}$/.test(String(item.hash||'')) ? item : null;
+  }
+  async function invalidatePrivacyNotice(reason) {
+    const previous=await currentPrivacyNotice();
+    if(!previous) return false;
+    await save('privacy-notice-current',{id:'privacy-notice-current',hash:'',version:previous.version,invalidatedAt:new Date().toISOString(),reason:String(reason||'Actualización del aviso')});
+    const checklistData=await checklist();
+    checklistData.privacyNoticeDelivered=false;
+    checklistData.privacyNoticeDeliveredAt=null;
+    checklistData.privacyNoticeHash=null;
+    await save('implementation',checklistData);
+    await appendLedger('privacy_notice_invalidated',{previousHash:previous.hash,reason:String(reason||'Actualización del aviso')},'administración');
+    return true;
+  }
   async function registerPrivacyNoticeHash(hash, metadata = {}) {
     const clean=String(hash||'').toLowerCase();
     if(!/^[a-f0-9]{64}$/.test(clean)) throw new Error('La huella del aviso de privacidad no es válida.');
+    const previous=await currentPrivacyNotice();
+    if(previous && previous.hash!==clean) await invalidatePrivacyNotice('Se sustituyó el documento de aviso de privacidad.');
     const item={id:'privacy-notice-current',hash:clean,version:'ASISTIA-AVISO-PRIVACIDAD',generatedAt:new Date().toISOString(),fileName:String(metadata.fileName||'aviso-privacidad'),mimeType:String(metadata.mimeType||'text/html'),fileSize:Number(metadata.fileSize)||0,source:String(metadata.source||'documento-final')};
     await save('privacy-notice-current',item);
     await appendLedger('privacy_notice_draft_generated',item,'administración');
@@ -395,7 +415,7 @@
     return { ledgerCount:ledger.length, alternativeCount:alt.length, incidentCount:incidents.length, trainingCount:trainings.length, profileCount:profilesList.length, company:companyData, implementation:impl };
   }
 
-  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, registerPrivacyNoticeHash, currentPrivacyNotice, acknowledgePrivacyNotice, hasNoticeAcknowledged, noticeAcknowledgements, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addCorrection, corrections, addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, attendanceMirrors:() => list('attendance-mirror'), readIntegralBackup, stats, localDateTimeValue, validCurp };
+  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, registerPrivacyNoticeHash, currentPrivacyNotice, invalidatePrivacyNotice, acknowledgePrivacyNotice, hasNoticeAcknowledged, noticeAcknowledgements, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addCorrection, corrections, addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, attendanceMirrors:() => list('attendance-mirror'), readIntegralBackup, stats, localDateTimeValue, validCurp };
   window.AsistiaCompliance = api;
 
   const C = window.AsistiaCore;
