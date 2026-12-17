@@ -468,12 +468,7 @@
       const instant=new Date();
       const p=n=>String(n).padStart(2,'0');
       const record={id:crypto.randomUUID(),employeeId,employeeNo:employee.employeeNo,employeeName:employee.name,type,day:instant.getFullYear()+'-'+p(instant.getMonth()+1)+'-'+p(instant.getDate()),createdAt:instant.toISOString(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'local',utcOffsetMinutes:instant.getTimezoneOffset(),clockSource:'reloj del dispositivo',device:'ASISTIA Móvil',immutable:true};
-      const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('asistia-mobile',1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
-      try{
-        const tx=db.transaction('records','readwrite');
-        tx.objectStore('records').add(record);
-        await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('No se pudo guardar el movimiento.'));});
-      }finally{db.close();}
+      await C.insertContingencyRecord(record);
       return record;
     }
     const originalAttendance = C.recordAttendance.bind(C);
