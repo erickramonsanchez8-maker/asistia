@@ -336,6 +336,24 @@
       const [items, correctionList] = await Promise.all([originalClarificationsList(employeeId), corrections()]);
       return items.map(item => Object.assign({},item,{ correction:correctionList.filter(c=>c.clarificationId===item.id).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]||null }));
     };
+    const originalRegisterFace = C.registerFace.bind(C);
+    C.registerFace = async (employeeId, descriptors, employeePin) => {
+      const employer = await company();
+      const setup = await checklist();
+      if (!employer.legalName || (!employer.rfc && !employer.employerRegistration)) throw new Error('Completa primero la identidad patronal.');
+      if (!setup.privacyNoticeDelivered) throw new Error('Antes de registrar biometría, entrega el aviso de privacidad a la persona trabajadora y registra la entrega en Ajustes.');
+      const employee = (await C.employees()).find(x=>x.id===employeeId);
+      const result = await originalRegisterFace(employeeId, descriptors, employeePin);
+      await appendLedger('biometric_consent_recorded', {
+        employeeId, employeeNo:employee && employee.employeeNo || '',
+        consentAt:new Date().toISOString(),
+        noticeVersion:'ASISTIA-AVISO-BIOMETRICO-2026-12-17',
+        purpose:'Autenticación 1:1 para registro de jornada laboral',
+        method:'PIN individual + confirmación expresa en pantalla',
+        alternative:'PIN disponible'
+      }, 'trabajador');
+      return result;
+    };
     const originalVerifyEmployee = C.verifyEmployee.bind(C);
     C.verifyEmployee = async (employeeNo, pin) => {
       const employee = await originalVerifyEmployee(employeeNo, pin);
