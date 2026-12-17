@@ -353,18 +353,28 @@
     const cipher = await crypto.subtle.encrypt({ name:'AES-GCM', iv }, key, enc.encode(JSON.stringify(bundle)));
     return { format:'ASISTIA-INTEGRAL-BACKUP', version:1, kdf:'PBKDF2-SHA256-300000', salt:toB64(salt), iv:toB64(iv), data:toB64(new Uint8Array(cipher)) };
   }
-  async function restoreIntegralBackup(text, password) {
+  async function readIntegralBackup(text, password) {
     let file;
     try { file = JSON.parse(text); } catch (_) { throw new Error('El archivo de respaldo no es JSON válido.'); }
     if (file.format !== 'ASISTIA-INTEGRAL-BACKUP' || file.version !== 1) throw new Error('No es un respaldo integral de ASISTIA.');
     const material = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
     const key = await crypto.subtle.deriveKey({ name:'PBKDF2', salt:fromB64(file.salt), iterations:300000, hash:'SHA-256' }, material, { name:'AES-GCM', length:256 }, false, ['decrypt']);
     let data;
-    try { data = await crypto.subtle.decrypt({ name:'AES-GCM', iv:fromB64(file.iv) }, key, fromB64(file.data)); } catch (_) { throw new Error('Contraseña incorrecta o respaldo dañado.'); }
-    const bundle = JSON.parse(dec.decode(data));
-    if (!bundle || !bundle.compliance || !Array.isArray(bundle.compliance.ledger)) throw new Error('El respaldo no contiene el historial de integridad esperado.');
+    try { data = await crypto.subtle.decrypt({ name:'AES-GCM', iv:fromB64(file.iv) }, key, fromB64(file.data)); }
+    catch (_) { throw new Error('Contraseña incorrecta o respaldo dañado.'); }
+    let bundle;
+    try { bundle = JSON.parse(dec.decode(data)); } catch (_) { throw new Error('El contenido del respaldo no es JSON válido.'); }
+    if (!bundle || bundle.format !== 'ASISTIA-INTEGRAL-BACKUP' || !bundle.coreBackup || !bundle.compliance || !Array.isArray(bundle.compliance.ledger) || !Array.isArray(bundle.compliance.vaultItems)) {
+      throw new Error('El respaldo no contiene todas las estructuras de ASISTIA.');
+    }
+    if (!bundle.coreBackup.format || bundle.coreBackup.format !== 'ASISTIA-MOBILE-BACKUP') throw new Error('Falta el respaldo principal de asistencia.');
+    if (bundle.compliance.vaultItems.some(x=>!x || typeof x.kind!=='string' || !x.object || typeof x.object!=='object')) throw new Error('La bóveda del respaldo contiene elementos inválidos.');
+    return bundle;
+  }
+  async function restoreIntegralBackup(text, password) {
+    const bundle = await readIntegralBackup(text, password);
     await removeAll();
-    for (const pair of bundle.compliance.vaultItems || []) await save(pair.kind, pair.object);
+    for (const pair of bundle.compliance.vaultItems) await save(pair.kind, pair.object);
     await appendLedger('integral_backup_restored', { restoredAt:new Date().toISOString(), previousLedgerCount:bundle.compliance.ledger.length });
     return bundle;
   }
@@ -385,7 +395,7 @@
     return { ledgerCount:ledger.length, alternativeCount:alt.length, incidentCount:incidents.length, trainingCount:trainings.length, profileCount:profilesList.length, company:companyData, implementation:impl };
   }
 
-  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, registerPrivacyNoticeHash, currentPrivacyNotice, acknowledgePrivacyNotice, hasNoticeAcknowledged, noticeAcknowledgements, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addCorrection, corrections, addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, attendanceMirrors:() => list('attendance-mirror'), stats, localDateTimeValue, validCurp };
+  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, registerPrivacyNoticeHash, currentPrivacyNotice, acknowledgePrivacyNotice, hasNoticeAcknowledged, noticeAcknowledgements, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addCorrection, corrections, addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, attendanceMirrors:() => list('attendance-mirror'), readIntegralBackup, stats, localDateTimeValue, validCurp };
   window.AsistiaCompliance = api;
 
   const C = window.AsistiaCore;
