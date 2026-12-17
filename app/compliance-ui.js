@@ -146,7 +146,7 @@
     '<h2>3. Consentimiento y alternativa al reconocimiento facial</h2><p>El reconocimiento facial es opcional dentro de ASISTIA. El trabajador puede utilizar el número de empleado y PIN. La plantilla facial sólo debe registrarse después de poner a disposición este aviso y obtener el consentimiento expreso, informado y por escrito mediante un mecanismo de autenticación válido. No condicione la relación laboral a utilizar biometría sin un análisis jurídico específico. La persona puede retirar el consentimiento biométrico mediante [PROCEDIMIENTO DE REVOCACIÓN Y CONTACTO].</p>'+
     '<h2>4. Transferencias y destinatarios</h2><p>Los registros podrán ponerse a disposición de autoridades laborales o jurisdiccionales competentes cuando exista obligación o requerimiento legal. Describa aquí cualquier proveedor tecnológico, encargado, destinatario o transferencia adicional: [DETALLAR O INDICAR QUE NO EXISTEN]. La versión local de ASISTIA almacena los registros en el dispositivo y los respaldos se descargan bajo control de la empresa.</p>'+
     '<h2>5. Conservación y seguridad</h2><p>Los registros de jornada se conservarán conforme a los plazos laborales aplicables, incluyendo como mínimo el periodo de conservación legal que corresponda. Defina los plazos particulares para expedientes laborales, aclaraciones, incidencias y plantillas biométricas: [PLAZOS]. Se aplican medidas de control de acceso por PIN, cifrado de plantillas biométricas y respaldos cifrados. La empresa debe proteger físicamente el teléfono, controlar el acceso, custodiar respaldos y gestionar incidentes de seguridad.</p>'+
-    '<h2>6. Derechos ARCO y revocación</h2><p>Para ejercer acceso, rectificación, cancelación u oposición, o revocar el consentimiento cuando proceda, comuníquese con [NOMBRE/ÁREA RESPONSABLE] al correo [CORREO] y teléfono [TELÉFONO], en el domicilio [DOMICILIO/UNIDAD DE PRIVACIDAD]. Indique su nombre, derecho que desea ejercer, datos para localizar la información y documentos de identidad o representación que sean necesarios. Describa el procedimiento y plazos internos de atención conforme a la ley.</p>'+
+    '<h2>6. Derechos ARCO y revocación</h2><p>Para ejercer acceso, rectificación, cancelación u oposición, o revocar el consentimiento cuando proceda, comuníquese con '+esc(company.privacyContact||'[NOMBRE/ÁREA RESPONSABLE]')+' al correo '+esc(company.privacyEmail||'[CORREO]')+' y teléfono '+esc(company.privacyPhone||'[TELÉFONO]')+', en el domicilio '+esc(company.address||'[DOMICILIO/UNIDAD DE PRIVACIDAD]')+'. Indique su nombre, derecho que desea ejercer, datos para localizar la información y documentos de identidad o representación que sean necesarios. Describa el procedimiento y plazos internos de atención conforme a la ley.</p>'+
     '<h2>7. Limitación de uso o divulgación</h2><p>Para limitar el uso o divulgación de sus datos, utilice [MEDIOS Y PROCEDIMIENTO]. El acceso a los registros debe limitarse al personal autorizado y a las finalidades informadas.</p>'+
     '<h2>8. Cambios al aviso</h2><p>Las modificaciones se comunicarán mediante [MEDIOS: correo, tablero, intranet u otro]. La versión vigente estará disponible en [UBICACIÓN O URL].</p>'+
     '<h2>9. Responsable de privacidad</h2><p>Nombre y cargo: [NOMBRE]. Correo: [CORREO]. Teléfono: [TELÉFONO]. Fecha de última actualización: '+new Date().toLocaleDateString('es-MX')+'.</p>'+
@@ -167,6 +167,9 @@
       '<label for="legal-center">Centro de trabajo / sucursal</label><input id="legal-center" maxlength="150" value="'+esc(company.workCenter)+'" placeholder="Nombre del centro de trabajo">'+
       '<label for="legal-address">Domicilio del centro de trabajo</label><input id="legal-address" maxlength="240" value="'+esc(company.address)+'" placeholder="Domicilio completo">'+
       '<label for="legal-state">Entidad federativa</label><input id="legal-state" maxlength="80" value="'+esc(company.state)+'" placeholder="Estado">'+
+      '<label for="legal-privacy-contact">Responsable / área de privacidad</label><input id="legal-privacy-contact" maxlength="120" value="'+esc(company.privacyContact||'')+'" placeholder="Nombre o área responsable">'+
+      '<label for="legal-privacy-email">Correo para derechos ARCO</label><input id="legal-privacy-email" type="email" maxlength="160" value="'+esc(company.privacyEmail||'')+'" placeholder="privacidad@empresa.com">'+
+      '<label for="legal-privacy-phone">Teléfono para derechos ARCO</label><input id="legal-privacy-phone" maxlength="30" value="'+esc(company.privacyPhone||'')+'" placeholder="Teléfono de contacto">'+
       '<button class="btn primary full" type="submit">Guardar datos patronales</button></form>'+
       '<div class="divider"></div><h3>Implementación en el centro de trabajo</h3>'+
       '<p class="field-hint">Marca cada punto sólo cuando exista evidencia fuera de la aplicación.</p>'+
@@ -260,8 +263,10 @@
         const employee=emps.find(e=>e.name===sessionName)||emps.find(e=>employeeNo.includes(e.employeeNo));
         if(employee&&main.isConnected&&!main.querySelector('.legal-panel')) {
           const mode=await L.workMode(employee.id);
-          const body='<p class="field-hint">Selecciona modalidad presencial o teletrabajo. No se utiliza GPS.</p><label for="legal-workmode">Modalidad de la jornada</label><select id="legal-workmode" data-employee-id="'+esc(employee.id)+'"><option value="presencial" '+(mode==='presencial'?'selected':'')+'>Presencial</option><option value="teletrabajo" '+(mode==='teletrabajo'?'selected':'')+'>Teletrabajo</option></select><p class="field-hint">La modalidad queda asociada a los movimientos posteriores.</p>';
-          injectCard(main,'Modalidad de trabajo',body,'legal-workmode-panel');
+          const ack=await L.hasNoticeAcknowledged(employee.id);
+          const noticeBody=ack?'<div class="notice subtle">Aviso de privacidad recibido y registrado el '+fmt((await L.noticeAcknowledgements()).find(x=>x.employeeId===employee.id)?.deliveredAt)+'.</div>':'<div class="notice warning"><b>Antes de marcar asistencia:</b> la empresa debe haberte entregado su aviso de privacidad. Léelo y confirma su recepción. Esta confirmación no es consentimiento para reconocimiento facial ni condiciona tu acceso al PIN.</div><form id="legal-notice-ack-form" data-employee-id="'+esc(employee.id)+'" class="form-stack compact"><label class="legal-check"><input type="checkbox" name="acknowledged" required> Confirmo que recibí y leí el aviso de privacidad de mi empleador.</label><button class="btn primary full" type="submit">Registrar recepción del aviso</button></form>';
+          const modeBody='<p class="field-hint">Selecciona modalidad presencial o teletrabajo. No se utiliza GPS.</p><label for="legal-workmode">Modalidad de la jornada</label><select id="legal-workmode" data-employee-id="'+esc(employee.id)+'"><option value="presencial" '+(mode==='presencial'?'selected':'')+'>Presencial</option><option value="teletrabajo" '+(mode==='teletrabajo'?'selected':'')+'>Teletrabajo</option></select><p class="field-hint">La modalidad queda asociada a los movimientos posteriores.</p>';
+          injectCard(main,'Aviso de privacidad y modalidad',noticeBody+modeBody,'legal-workmode-panel');
         }
       }
     } catch(error) { console.warn('ASISTIA: no se pudo mostrar el panel de cumplimiento.',error); }
@@ -283,8 +288,15 @@
     if(!form.id.startsWith('legal-')&&!form.classList.contains('legal-profile-form')) return;
     ev.preventDefault();
     try{
+      if(form.id==='legal-notice-ack-form'){
+        const employeeId=form.dataset.employeeId;
+        if(!form.elements.acknowledged.checked) throw new Error('Confirma primero que recibiste el aviso.');
+        await L.acknowledgePrivacyNotice(employeeId);
+        toast('Recepción del aviso registrada en la bitácora.','success');
+        const panel=root.querySelector('#legal-workmode-panel');if(panel)panel.remove();return decorate();
+      }
       if(form.id==='legal-company-form'){
-        await L.saveCompany({legalName:form.querySelector('#legal-name').value,rfc:form.querySelector('#legal-rfc').value,employerRegistration:form.querySelector('#legal-reg').value,workCenter:form.querySelector('#legal-center').value,address:form.querySelector('#legal-address').value,state:form.querySelector('#legal-state').value});
+        await L.saveCompany({legalName:form.querySelector('#legal-name').value,rfc:form.querySelector('#legal-rfc').value,employerRegistration:form.querySelector('#legal-reg').value,workCenter:form.querySelector('#legal-center').value,address:form.querySelector('#legal-address').value,state:form.querySelector('#legal-state').value,privacyContact:form.querySelector('#legal-privacy-contact').value,privacyEmail:form.querySelector('#legal-privacy-email').value,privacyPhone:form.querySelector('#legal-privacy-phone').value});
         toast('Datos patronales guardados y agregados a la bitácora.','success');return decorate();
       }
       if(form.id==='legal-checklist-form'){
