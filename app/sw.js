@@ -1,4 +1,4 @@
-const CACHE_NAME='asistia-mobile-20261217-2';
+const CACHE_NAME='asistia-mobile-20261217-3';
 const APP='/asistia/app/';
 const PRECACHE=[
   APP,
@@ -11,8 +11,16 @@ const PRECACHE=[
   APP+'compliance-ui.js',
   APP+'manifest.webmanifest',
 ];
+const OPTIONAL_PRECACHE=[
+  'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js'
+];
 self.addEventListener('install',event=>{
-  event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(PRECACHE)).then(()=>self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE_NAME).then(async cache=>{
+    await cache.addAll(PRECACHE);
+    // The facial engine is cross-origin and optional: cache it when online, but never let a CDN outage block the PWA shell.
+    await Promise.all(OPTIONAL_PRECACHE.map(url=>cache.add(url).catch(()=>null)));
+    await self.skipWaiting();
+  }));
 });
 self.addEventListener('activate',event=>{
   event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('asistia-mobile-')&&k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));
