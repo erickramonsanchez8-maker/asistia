@@ -51,7 +51,7 @@ test('core: encrypted concurrent employee writes, immutable attendance sequence 
 
   const records = await C.employeeRecords(employee.id);
   assert.equal(records.length, 5);
-  assert.equal(records[0].id, entry.id);
+  assert.equal(records.at(-1).id, entry.id);
 
   const rawEmployees = await readStore('employees');
   const rawRecords = await readStore('records');
