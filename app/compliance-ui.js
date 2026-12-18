@@ -36,10 +36,10 @@
     const rows=[headers];
     const emp=new Map(bundle.employees.map(e=>[e.id,e]));
     const prof=new Map(bundle.profiles.map(p=>[p.employeeId,p]));
-    const hours=new Map(bundle.hours.map(h=>[h.employeeId+'|'+h.day,h]));
+    const findHours=(employeeId,day)=>bundle.hours.find(h=>h.employeeId===employeeId&&(h.day===day||h.endDay===day))||{};
     const add=(kind, employeeId, employeeNo, employeeName, day, at, captured, type, mode, source, detail)=>{
       const p=prof.get(employeeId)||{};
-      const h=hours.get(employeeId+'|'+day)||{};
+      const h=findHours(employeeId,day);
       rows.push([kind,at,captured,bundle.company.legalName,bundle.company.rfc,bundle.company.employerRegistration,bundle.company.workCenter,employeeNo,employeeName,p.curp,p.position,type,mode,source,detail,h.workedMinutes??'',h.ordinaryMinutes??'',h.overtimeMinutes??'']);
     };
     const mirrors=new Map((bundle.attendanceMirrors||[]).map(r=>[r.id,r]));
@@ -84,7 +84,7 @@
       const y=354+i*rowH;ctx.fillStyle=i%2?'#e9f0f5':'#fff';ctx.fillRect(58,y,W-116,rowH);
       ctx.strokeStyle='#d6e1e8';ctx.beginPath();ctx.moveTo(58,y+rowH);ctx.lineTo(W-58,y+rowH);ctx.stroke();
       const p=profileMap.get(e.employeeId)||{};
-      const h=(bundle.hours||[]).find(x=>x.employeeId===e.employeeId&&x.day===(e.day||e.originalDay||e.startDate))||{};
+      const eventDay=e.day||e.originalDay||e.startDate;const h=(bundle.hours||[]).find(x=>x.employeeId===e.employeeId&&(x.day===eventDay||x.endDay===eventDay))||{};
       const hm=n=>String(Math.floor((Number(n)||0)/60)).padStart(2,'0')+':'+String((Number(n)||0)%60).padStart(2,'0');
       const values=[fmt(e.day||e.originalDay||e.startDate),e.employeeNo||'',e.employeeName||'',p.curp||'Pendiente',p.position||'Pendiente',e.displayType||types[e.type]||incidentNames[e.category]||e.type,e.displayTime||new Intl.DateTimeFormat('es-MX',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(e.at||e.originalAt||e.createdAt)),hm(h.ordinaryMinutes),hm(h.overtimeMinutes)];
       let xx=58;
