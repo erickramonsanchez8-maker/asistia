@@ -82,7 +82,7 @@ test('compliance: alternative overnight entries, center-size calendar and retent
     clarifications:async()=>[],addClarification:async()=>({}),reviewClarification:async()=>true,
     removeFace:async()=>true,removeOwnFace:async()=>true,setEmployeeActive:async()=>true,
     verifyFace:async()=>employees[0],backup:async()=>({}),registerFace:async()=>true,
-    loginAdmin:async()=>true,verifyEmployee:async()=>employees[0],recordAttendance:async()=>({}),audit:async()=>[]
+    loginAdmin:async()=>true,verifyEmployee:async()=>employees[0],addEmployee:async()=>employees[0],recordAttendance:async()=>({}),audit:async()=>[]
   };
   const window={AsistiaCore:C};
   const context={window,indexedDB,crypto:webcrypto,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,Date,Math,Intl,JSON,Object,String,Number,Boolean,Promise,Error,RegExp,Set,Map,Array,console,btoa,atob};
