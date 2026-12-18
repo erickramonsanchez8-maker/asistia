@@ -32,7 +32,7 @@
     return '"' + s.replace(/"/g,'""').replace(/\r?\n/g,' ') + '"';
   }
   function downloadCSV(bundle) {
-    const headers=['Tipo','Fecha original','Fecha de captura','Empresa','RFC','Registro patronal','Centro de trabajo','Número empleado','Nombre trabajador','CURP','Puesto','Movimiento/incidencia','Modalidad','Método de autenticación / actor','Origen','Motivo/observaciones','Horas trabajadas (min)','Horas ordinarias (min)','Horas extra estimadas (min)'];
+    const headers=['Tipo','Fecha original','Fecha de captura','Empresa','RFC','Registro patronal','Centro de trabajo','Personas en el centro','Clasificación / fecha de aplicación','Número empleado','Nombre trabajador','CURP','Puesto','Movimiento/incidencia','Modalidad','Método de autenticación / actor','Origen','Motivo/observaciones','Horas trabajadas (min)','Horas ordinarias (min)','Horas extra estimadas (min)'];
     const rows=[headers];
     const emp=new Map(bundle.employees.map(e=>[e.id,e]));
     const prof=new Map(bundle.profiles.map(p=>[p.employeeId,p]));
@@ -40,7 +40,7 @@
     const add=(kind, employeeId, employeeNo, employeeName, day, at, captured, type, mode, authMethod, source, detail)=>{
       const p=prof.get(employeeId)||{};
       const h=kind==='Asistencia'?findHours(employeeId,day):{};
-      rows.push([kind,at,captured,bundle.company.legalName,bundle.company.rfc,bundle.company.employerRegistration,bundle.company.workCenter,employeeNo,employeeName,p.curp,p.position,type,mode,authMethod||'',source,detail,h.workedMinutes??'',h.ordinaryMinutes??'',h.overtimeMinutes??'']);
+      rows.push([kind,at,captured,bundle.company.legalName,bundle.company.rfc,bundle.company.employerRegistration,bundle.company.workCenter,bundle.company.centerEmployeeCount||'',(bundle.applicability&&bundle.applicability.label||'')+(bundle.applicability&&bundle.applicability.effectiveDate?' · '+bundle.applicability.effectiveDate:''),employeeNo,employeeName,p.curp,p.position,type,mode,authMethod||'',source,detail,h.workedMinutes??'',h.ordinaryMinutes??'',h.overtimeMinutes??'']);
     };
     const mirrors=new Map((bundle.attendanceMirrors||[]).map(r=>[r.id,r]));
     bundle.records.forEach(r=>{const m=mirrors.get(r.id)||{};add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.day,r.createdAt,r.createdAt,types[r.type]||r.type,m.workMode||'presencial',m.authenticationMethod||'PIN no identificado','Electrónico','');});
@@ -73,6 +73,7 @@
     ctx.font='800 28px Arial';ctx.fillText('JORNADA LABORAL',58,145);
     ctx.fillStyle='#d4e8f2';ctx.font='17px Arial';ctx.fillText((bundle.company.legalName||'Persona empleadora')+' · RFC '+(bundle.company.rfc||'No capturado'),60,190);
     ctx.fillText('Registro patronal: '+(bundle.company.employerRegistration||'No capturado')+' · Centro: '+(bundle.company.workCenter||'No capturado'),60,220);
+    ctx.fillText('Plantilla: '+(bundle.company.centerEmployeeCount||'No capturada')+' · '+(bundle.applicability&&bundle.applicability.label||'Clasificación pendiente')+(bundle.applicability&&bundle.applicability.effectiveDate?' · Aplicación '+bundle.applicability.effectiveDate:''),60,250);
     ctx.textAlign='right';ctx.fillStyle='#fff';ctx.font='14px Arial';ctx.fillText('EMITIDO '+fmtDateTime(bundle.exportedAt),1180,64);ctx.fillText('PÁGINA '+(page+1)+' DE '+pages,1180,91);ctx.textAlign='left';
     ctx.fillStyle='#102c46';ctx.fillRect(58,300,W-116,54);
     const widths=[90,100,185,160,120,145,90,105,129];
