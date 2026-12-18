@@ -264,13 +264,13 @@
     if (originalAt.getTime() > Date.now()) throw new Error('La hora original no puede estar en el futuro.');
     const C = window.AsistiaCore;
     const day = originalAt.getFullYear()+'-'+String(originalAt.getMonth()+1).padStart(2,'0')+'-'+String(originalAt.getDate()).padStart(2,'0');
-    const dayRecords = await C.getDailyRecords(employee.id, day);
-    const alreadyRegistered = dayRecords.some(e=>new Date(e.createdAt || e.originalAt).getTime()===originalAt.getTime());
-    if (alreadyRegistered) throw new Error('Ya existe un movimiento en esa fecha y hora. Utiliza una aclaración para documentar el caso.');
-    if (dayRecords.some(e=>new Date(e.createdAt || e.originalAt).getTime()>originalAt.getTime())) throw new Error('No se puede insertar el registro alternativo antes de movimientos ya registrados. Utiliza una aclaración para documentar el caso.');
-    if (!C.nextActions(dayRecords).includes(type)) throw new Error('El movimiento alternativo no corresponde a la secuencia actual de la jornada.');
-    const originalDayRecords = (await alternatives()).filter(e=>e.employeeId===employee.id && e.originalDay===day);
-    if (originalDayRecords.some(e=>new Date(e.originalAt).getTime()===originalAt.getTime())) throw new Error('Ya existe un movimiento alternativo en esa fecha y hora.');
+    const [electronicRecords, existingAlternatives] = await Promise.all([C.employeeRecords(employee.id), alternatives()]);
+    const timeline = electronicRecords.concat(existingAlternatives.filter(e=>e.employeeId===employee.id).map(e=>Object.assign({},e,{createdAt:e.originalAt}))).sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+    const duplicate = timeline.some(e=>new Date(e.createdAt||e.originalAt).getTime()===originalAt.getTime());
+    if (duplicate) throw new Error('Ya existe un movimiento en esa fecha y hora. Utiliza una aclaración para documentar el caso.');
+    if (timeline.some(e=>new Date(e.createdAt||e.originalAt).getTime()>originalAt.getTime())) throw new Error('No se puede insertar el registro alternativo antes de movimientos ya registrados. Utiliza una aclaración para documentar el caso.');
+    const preceding = timeline.filter(e=>new Date(e.createdAt||e.originalAt).getTime()<originalAt.getTime());
+    if (!C.nextActions(preceding).includes(type)) throw new Error('El movimiento alternativo no corresponde a la secuencia de la jornada, incluidos los turnos que cruzan medianoche.');
     const reason = String(data.reason || '').trim();
     if (reason.length < 10) throw new Error('Explica la causa del registro alternativo (mínimo 10 caracteres).');
     const item = {
@@ -478,9 +478,9 @@
     };
     const originalAttendance = C.recordAttendance.bind(C);
     C.recordAttendance = async (employeeId, type) => {
-      const today = (new Date()).getFullYear()+'-'+String((new Date()).getMonth()+1).padStart(2,'0')+'-'+String((new Date()).getDate()).padStart(2,'0');
-      const mergedToday = await C.getDailyRecords(employeeId, today);
-      if (!C.nextActions(mergedToday).includes(type)) throw new Error('Ese movimiento no corresponde al estado actual de la jornada, incluidos los registros alternativos.');
+      const [electronic, alternativeItems] = await Promise.all([C.employeeRecords(employeeId), alternatives()]);
+      const timeline = electronic.concat(alternativeItems.filter(item=>item.employeeId===employeeId).map(item=>Object.assign({},item,{createdAt:item.originalAt}))).sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+      if (!C.nextActions(timeline).includes(type)) throw new Error('Ese movimiento no corresponde al estado actual de la jornada, incluidos los registros alternativos y los turnos que cruzan medianoche.');
       const employee = (await C.employees()).find(x=>x.id===employeeId);
       const employer = await company();
       const legalProfile = await profile(employeeId);
