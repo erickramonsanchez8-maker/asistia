@@ -40,12 +40,17 @@
   }
 
   const ENCRYPTED_STORES = new Set(['employees','records','clarifications','audit']);
+  let coreDataKeyPromise = null;
   async function coreDataKey() {
-    const saved = await get('meta','core-data-key');
-    if (saved && saved.value) return saved.value;
-    const value = await crypto.subtle.generateKey({ name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
-    await put('meta',{ key:'core-data-key', value });
-    return value;
+    if (coreDataKeyPromise) return coreDataKeyPromise;
+    coreDataKeyPromise = (async () => {
+      const saved = await get('meta','core-data-key');
+      if (saved && saved.value) return saved.value;
+      const value = await crypto.subtle.generateKey({ name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
+      await put('meta',{ key:'core-data-key', value });
+      return value;
+    })().catch(error => { coreDataKeyPromise = null; throw error; });
+    return coreDataKeyPromise;
   }
   function indexedFields(store, value) {
     const fields = { id:value.id };
