@@ -40,6 +40,9 @@ test('core: encrypted concurrent employee writes, immutable attendance sequence 
     C.addEmployee('T002', 'Trabajador Dos', '222222')
   ]);
   assert.equal((await C.employees()).length, 2, 'all concurrent employees must decrypt with the same device key');
+  for(let i=0;i<4;i++) assert.equal(await C.verifyEmployee('T001','999999'),null);
+  await assert.rejects(()=>C.verifyEmployee('T001','999999'),/bloqueado/i);
+  await assert.rejects(()=>C.verifyEmployee('T001','111111'),/bloqueado/i);
 
   const employee = employees[0];
   const entry = await C.recordAttendance(employee.id, 'entrada');
