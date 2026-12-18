@@ -363,21 +363,60 @@
     const [profilesList, alternatives, mirrors] = await Promise.all([profiles(), list('alternative'), list('attendance-mirror')]);
     const mirrorById = new Map(mirrors.map(r => [r.id, r]));
     const profileById = new Map(profilesList.map(p => [p.employeeId, p]));
-    const allEvents = (attendanceRecords || []).map(r => { const m=mirrorById.get(r.id); return { employeeId:r.employeeId, employeeNo:r.employeeNo, employeeName:r.employeeName, day:r.day, type:r.type, at:r.createdAt, source:'electrónico', workMode:m && m.workMode || 'presencial' }; })
-      .concat(alternatives.map(r => ({ employeeId:r.employeeId, employeeNo:r.employeeNo, employeeName:r.employeeName, day:r.originalDay, type:r.type, at:r.originalAt, source:'alternativo', workMode:r.workMode || 'presencial' })));
-    const groups = new Map();
-    for (const e of allEvents) {
-      const k = e.employeeId + '|' + e.day;
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(e);
+    const allEvents = (attendanceRecords || []).map(r => {
+      const m=mirrorById.get(r.id);
+      return { employeeId:r.employeeId, employeeNo:r.employeeNo, employeeName:r.employeeName, type:r.type, at:r.createdAt, source:'electrónico', workMode:m && m.workMode || 'presencial' };
+    }).concat(alternatives.map(r => ({
+      employeeId:r.employeeId, employeeNo:r.employeeNo, employeeName:r.employeeName,
+      type:r.type, at:r.originalAt, source:'alternativo', workMode:r.workMode || 'presencial'
+    })));
+    const byEmployee=new Map();
+    for(const event of allEvents){
+      if(!byEmployee.has(event.employeeId))byEmployee.set(event.employeeId,[]);
+      byEmployee.get(event.employeeId).push(event);
     }
-    return Array.from(groups.values()).map(events => {
-      events.sort((a,b) => new Date(a.at) - new Date(b.at));
-      const first = events[0];
-      const worked = minutesWorked(events, Date.now());
-      const target = profileById.has(first.employeeId) ? profileById.get(first.employeeId).dailyMinutes : 480;
-      return { employeeId:first.employeeId, employeeNo:first.employeeNo, employeeName:first.employeeName, day:first.day, workMode:first.workMode, workedMinutes:worked, ordinaryMinutes:Math.min(worked,target), overtimeMinutes:Math.max(0,worked-target), scheduledMinutes:target, incomplete:!events.some(e => e.type === 'salida') };
-    }).sort((a,b) => b.day.localeCompare(a.day) || String(a.employeeName).localeCompare(b.employeeName));
+    const now=Date.now(), sessions=[];
+    for(const [employeeId,events] of byEmployee){
+      events.sort((a,b)=>new Date(a.at)-new Date(b.at));
+      let session=null, workStart=null;
+      const closeSession=(endAt,incomplete)=>{
+        if(!session)return;
+        if(workStart!==null){
+          session.workedMs+=Math.max(0,new Date(endAt).getTime()-new Date(workStart).getTime());
+          workStart=null;
+        }
+        const profile=profileById.get(employeeId);
+        const target=Math.max(0,Math.min(1440,Number(profile&&profile.dailyMinutes)||480));
+        const worked=Math.floor(session.workedMs/60000);
+        const start=new Date(session.startAt);
+        sessions.push({
+          employeeId,employeeNo:session.employeeNo,employeeName:session.employeeName,
+          day:start.getFullYear()+'-'+String(start.getMonth()+1).padStart(2,'0')+'-'+String(start.getDate()).padStart(2,'0'),
+          startAt:session.startAt,endAt:incomplete?null:endAt,workMode:session.workMode,
+          workedMinutes:worked,ordinaryMinutes:Math.min(worked,target),
+          overtimeMinutes:Math.max(0,worked-target),scheduledMinutes:target,incomplete
+        });
+        session=null;
+      };
+      for(const event of events){
+        const at=new Date(event.at).getTime();
+        if(!Number.isFinite(at))continue;
+        if(event.type==='entrada'){
+          if(session)closeSession(event.at,true);
+          session={employeeNo:event.employeeNo,employeeName:event.employeeName,startAt:event.at,workMode:event.workMode,workedMs:0};
+          workStart=event.at;
+        }else if(event.type==='inicio_comida'&&session&&workStart!==null){
+          session.workedMs+=Math.max(0,at-new Date(workStart).getTime());
+          workStart=null;
+        }else if(event.type==='fin_comida'&&session&&workStart===null){
+          workStart=event.at;
+        }else if(event.type==='salida'&&session){
+          closeSession(event.at,false);
+        }
+      }
+      if(session)closeSession(new Date(now).toISOString(),true);
+    }
+    return sessions.sort((a,b)=>b.startAt.localeCompare(a.startAt)||String(a.employeeName).localeCompare(b.employeeName));
   }
   async function addBackup(password, bundle) {
     if (String(password || '').length < 12) throw new Error('Usa una contraseña de al menos 12 caracteres para el respaldo integral.');
