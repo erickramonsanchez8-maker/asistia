@@ -54,7 +54,7 @@ La aplicación no tiene detección certificada de vida; una fotografía o una pa
 
 ## Consideraciones de entrada en vigor
 
-Las disposiciones del Registro Electrónico de Jornada entran en vigor el 1 de enero de 2027. El calendario de implementación por tamaño de centro y las excepciones se basan en las Disposiciones de carácter general publicadas en el DOF el 16 de diciembre de 2026. La clasificación de cada centro y la procedencia de cada excepción deben verificarse con el texto oficial y asesoría laboral.
+Las disposiciones del Registro Electrónico de Jornada entran en vigor el 1 de enero de 2027. El calendario de implementación por tamaño de centro y las excepciones se basan en las Disposiciones de carácter general publicadas en el DOF el 16 de diciembre de 2026. La clasificación de cada centro y la procedencia de cada excepción deben verificarse con el texto oficial y asesoría laboral. Texto oficial: https://sidof.segob.gob.mx/notas/docFuente/5807804.
 
 ## Validación técnica pendiente antes de publicar
 
