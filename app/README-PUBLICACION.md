@@ -1,6 +1,6 @@
 # ASISTIA Móvil · Registro electrónico de jornada
 
-Aplicación web móvil alojada en GitHub Pages. La rama compliance-2027-legal contiene la propuesta de cambios de cumplimiento; no está publicada en main todavía.
+Aplicación web móvil alojada en GitHub Pages. La versión con los cambios de cumplimiento 2027 ya está integrada en la rama principal `main`. URL prevista de acceso: https://erickramonsanchez8-maker.github.io/asistia/app/.
 
 ## Funciones del módulo de cumplimiento
 
