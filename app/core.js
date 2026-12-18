@@ -201,8 +201,18 @@
     await logAudit('system_setup', 'Configuración inicial creada');
   }
   async function loginAdmin(pin) {
-    const cfg = await settings();
-    return !!(cfg && await verifyPasswordRecord(pin, cfg.admin));
+    const key='admin-login-attempts';
+    const state=await get('meta',key)||{attempts:0,lockUntil:0};
+    const now=Date.now();
+    if(state.lockUntil>now)throw new Error('Acceso administrativo temporalmente bloqueado por intentos fallidos. Espera cinco minutos.');
+    const cfg=await settings();
+    const valid=!!(cfg&&await verifyPasswordRecord(pin,cfg.admin));
+    if(valid){await put('meta',{key,attempts:0,lockUntil:0,updatedAt:new Date().toISOString()});return true;}
+    const attempts=(Number(state.attempts)||0)+1;
+    const locked=attempts>=5;
+    await put('meta',{key,attempts:locked?0:attempts,lockUntil:locked?now+5*60*1000:0,updatedAt:new Date().toISOString()});
+    if(locked)throw new Error('Acceso administrativo bloqueado durante cinco minutos por cinco intentos fallidos.');
+    return false;
   }
   async function changeAdminPin(currentPin, newPin) {
     const cfg = await settings();
@@ -238,9 +248,19 @@
     return list.find(e => e.employeeNo === no && e.active) || null;
   }
   async function verifyEmployee(employeeNo, pin) {
-    const employee = await employeeByNo(employeeNo);
-    if (!employee || !(await verifyPasswordRecord(pin, employee.pin))) return null;
-    return publicEmployee(employee);
+    const no=String(employeeNo||'').trim().toUpperCase();
+    const key='employee-login-attempts:'+no;
+    const state=await get('meta',key)||{attempts:0,lockUntil:0};
+    const now=Date.now();
+    if(state.lockUntil>now)throw new Error('Acceso temporalmente bloqueado por intentos fallidos. Espera cinco minutos.');
+    const employee=await employeeByNo(no);
+    const valid=!!(employee&&await verifyPasswordRecord(pin,employee.pin));
+    if(valid){await put('meta',{key,attempts:0,lockUntil:0,updatedAt:new Date().toISOString()});return publicEmployee(employee);}
+    const attempts=(Number(state.attempts)||0)+1;
+    const locked=attempts>=5;
+    await put('meta',{key,attempts:locked?0:attempts,lockUntil:locked?now+5*60*1000:0,updatedAt:new Date().toISOString()});
+    if(locked)throw new Error('Acceso de este número de empleado bloqueado durante cinco minutos por cinco intentos fallidos.');
+    return null;
   }
   async function setEmployeePin(employeeId, pin, adminPin) {
     if (!(await loginAdmin(adminPin))) throw new Error('PIN de administrador incorrecto.');
