@@ -44,9 +44,9 @@
     };
     const mirrors=new Map((bundle.attendanceMirrors||[]).map(r=>[r.id,r]));
     bundle.records.forEach(r=>{const m=mirrors.get(r.id)||{};add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.day,r.createdAt,r.createdAt,types[r.type]||r.type,m.workMode||'presencial',m.authenticationMethod||'PIN no identificado','Electrónico','');});
-    bundle.alternatives.forEach(r=>add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.originalDay,r.originalAt,r.capturedAt,types[r.type]||r.type,r.workMode,'Alternativo',r.reason));
-    bundle.incidents.forEach(r=>add('Incidencia',r.employeeId,r.employeeNo,r.employeeName,r.startDate,r.startDate,r.createdAt,incidentNames[r.category]||r.category,'','Incidencia',r.details+' · Hasta: '+r.endDate));
-    (bundle.noticeAcknowledgements||[]).forEach(n=>add('Acuse de privacidad',n.employeeId,n.employeeNo,n.employeeName,n.deliveredAt.slice(0,10),n.deliveredAt,n.deliveredAt,'Recepción aviso · '+String(n.noticeHash||'').slice(0,12),'','Acuse individual','Versión '+n.noticeVersion));
+    bundle.alternatives.forEach(r=>add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.originalDay,r.originalAt,r.capturedAt,types[r.type]||r.type,r.workMode,r.actor||'administración','Alternativo',r.reason));
+    bundle.incidents.forEach(r=>add('Incidencia',r.employeeId,r.employeeNo,r.employeeName,r.startDate,r.startDate,r.createdAt,incidentNames[r.category]||r.category,'',r.actor||'administración','Incidencia',r.details+' · Hasta: '+r.endDate));
+    (bundle.noticeAcknowledgements||[]).forEach(n=>add('Acuse de privacidad',n.employeeId,n.employeeNo,n.employeeName,n.deliveredAt.slice(0,10),n.deliveredAt,n.deliveredAt,'Recepción aviso · '+String(n.noticeHash||'').slice(0,12),'','trabajador:'+n.employeeNo,'Acuse individual','Versión '+n.noticeVersion));
     const csv='\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n');
     download('ASISTIA-registro-laboral-'+new Date().toISOString().slice(0,10)+'.csv',new Blob([csv],{type:'text/csv;charset=utf-8'}));
   }
