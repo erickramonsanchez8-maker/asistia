@@ -351,7 +351,7 @@
     const recordDate = new Date(record.createdAt);
     const deadline = new Date(recordDate.getFullYear(),recordDate.getMonth(),recordDate.getDate()+15,23,59,59,999).getTime();
     const now = Date.now();
-    if (!Number.isFinite(recordDate.getTime()) || now < recordDate.getTime() || now > deadline) throw new Error('El plazo de 15 días naturales para solicitar aclaración de este registro ha concluido.');
+    if (!Number.isFinite(recordDate.getTime()) || now < recordDate.getTime() || now > deadline) throw new Error('El plazo de 15 días siguientes para solicitar aclaración de este registro ha concluido.');
     const clean = String(message || '').trim().slice(0, 700);
     if (clean.length < 8) throw new Error('Describe la aclaración con al menos 8 caracteres.');
     const item = { id: uuid(), employeeId, employeeNo: employee.employeeNo, recordId, message: clean, createdAt: new Date().toISOString(), status: 'pendiente', review: null };
