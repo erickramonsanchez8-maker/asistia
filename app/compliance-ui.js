@@ -51,11 +51,11 @@
     download('ASISTIA-registro-laboral-'+new Date().toISOString().slice(0,10)+'.csv',new Blob([csv],{type:'text/csv;charset=utf-8'}));
   }
   async function buildBundle() {
-    const [company,employees,profiles,records,alternatives,incidents,clarifications,corrections,noticeAcknowledgements,privacyNotice,ledger,verification,hours,trainings,implementation,stats,audit,mirrors] = await Promise.all([
+    const [company,employees,profiles,records,alternatives,incidents,clarifications,corrections,noticeAcknowledgements,privacyNotice,ledger,verification,hours,trainings,implementation,stats,audit,mirrors,applicability,retention] = await Promise.all([
       L.company(),C.employees(),L.profiles(),C.allRecords(),L.alternatives(),L.incidents(),C.clarifications(),L.corrections(),L.noticeAcknowledgements(),L.currentPrivacyNotice(),L.exportVaultItems().then(a=>a.filter(x=>x.kind==='ledger').map(x=>x.object)),
-      L.verifyLedger(),L.hoursSummary(await C.allRecords()),L.trainings(),L.checklist(),L.stats(),C.audit(),L.attendanceMirrors()
+      L.verifyLedger(),L.hoursSummary(await C.allRecords()),L.trainings(),L.checklist(),L.stats(),C.audit(),L.attendanceMirrors(),L.registrationApplicability(),L.retentionSummary()
     ]);
-    return { format:'ASISTIA-REGISTRO-LABORAL', schemaVersion:1, exportedAt:new Date().toISOString(), timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'local', timestampSource:'reloj del dispositivo; no es sello de tiempo externo', company, employees, profiles, records, attendanceMirrors:mirrors, alternatives, incidents, clarifications, corrections, noticeAcknowledgements, privacyNotice, ledger, ledgerVerification:verification, hours, trainings, implementation, stats, audit };
+    return { format:'ASISTIA-REGISTRO-LABORAL', schemaVersion:1, exportedAt:new Date().toISOString(), timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'local', timestampSource:'reloj del dispositivo; no es sello de tiempo externo', company, applicability, retention, employees, profiles, records, attendanceMirrors:mirrors, alternatives, incidents, clarifications, corrections, noticeAcknowledgements, privacyNotice, ledger, ledgerVerification:verification, hours, trainings, implementation, stats, audit };
   }
   async function buildIntegralBackup(password) {
     const coreBackup=await C.backup(password);
@@ -166,11 +166,14 @@
     const el=document.createElement('section');el.className='card legal-panel';el.id=id||'legal-panel';el.innerHTML='<div class="legal-card-head"><span class="legal-kicker">ASISTIA · CUMPLIMIENTO</span><h2>'+title+'</h2></div>'+body;main.appendChild(el);
   }
   function employerPanel(company, checklist) {
+    const count=Number(company.centerEmployeeCount)||0;
+    const applicability=count===0?'Captura el número de personas del centro para calcular el calendario.':count<=10?'Microcentro (1–10): exceptuado del registro electrónico obligatorio.':count<=50?'Pequeño (11–50): implementación obligatoria desde 1 de enero de 2030.':count<=250?'Mediano (51–250): implementación obligatoria desde 1 de enero de 2029.':'Grande (251 o más): implementación obligatoria desde 1 de mayo de 2027.';
     return '<form id="legal-company-form" class="form-stack compact">'+
       '<label for="legal-name">Razón social o nombre de la persona empleadora</label><input id="legal-name" maxlength="160" required value="'+esc(company.legalName)+'" placeholder="Razón social registrada">'+
       '<label for="legal-rfc">RFC</label><input id="legal-rfc" maxlength="13" value="'+esc(company.rfc)+'" placeholder="RFC del patrón">'+
       '<label for="legal-reg">Registro patronal (IMSS), cuando corresponda</label><input id="legal-reg" maxlength="30" value="'+esc(company.employerRegistration)+'" placeholder="Registro patronal">'+
       '<label for="legal-center">Centro de trabajo / sucursal</label><input id="legal-center" required maxlength="150" value="'+esc(company.workCenter)+'" placeholder="Nombre del centro de trabajo">'+
+      '<label for="legal-center-count">Personas trabajadoras en este centro</label><input id="legal-center-count" type="number" min="1" max="100000" value="'+esc(company.centerEmployeeCount||'')+'" placeholder="Número total del centro"><p class="field-hint">'+esc(applicability)+'</p>'+
       '<label for="legal-address">Domicilio del centro de trabajo</label><input id="legal-address" required maxlength="240" value="'+esc(company.address)+'" placeholder="Domicilio completo">'+
       '<label for="legal-state">Entidad federativa</label><input id="legal-state" maxlength="80" value="'+esc(company.state)+'" placeholder="Estado">'+
       '<label for="legal-privacy-contact">Responsable / área de privacidad</label><input id="legal-privacy-contact" required maxlength="120" value="'+esc(company.privacyContact||'')+'" placeholder="Nombre o área responsable">'+
@@ -212,7 +215,11 @@
         '<label>Minutos ordinarios programados por día</label><input name="dailyMinutes" type="number" min="0" max="1440" value="'+esc(p.dailyMinutes??480)+'">'+
         '<label>Centro o modalidad habitual</label><input name="workCenter" maxlength="120" value="'+esc(p.workCenter||'')+'" placeholder="Sucursal / equipo">'+
         '<label>Tipo de contrato</label><input name="contractType" maxlength="80" value="'+esc(p.contractType||'')+'" placeholder="Indeterminado, temporal, etc.">'+
-        '<label>Fecha de terminación (si aplica)</label><input name="separationDate" type="date" value="'+esc(p.separationDate||'')+'"><p class="field-hint">Al guardar una fecha igual o anterior a hoy, la baja requiere PIN administrativo; el sistema desactiva el acceso y elimina la plantilla facial.</p>'+
+        '<label>Fecha de terminación (si aplica)</label><input name="separationDate" type="date" value="'+esc(p.separationDate||'')+'"><p class="field-hint">Al guardar una fecha igual o anterior a hoy, la baja requiere PIN administrativo; el sistema desactiva el acceso y elimina la plantilla facial. Los registros se conservan durante la relación y al menos un año después.</p>'+
+        '<label>Excepción al registro electrónico (si aplica)</label><select name="exemptionReason"><option value="">Sin excepción documentada</option>'+[['buques','Trabajo en buques'],['tripulaciones_aeronauticas','Tripulación aeronáutica'],['ferrocarrilero','Trabajo ferrocarrilero'],['autotransporte','Autotransporte'],['maniobras_servicio_publico','Maniobras de servicio público'],['deportistas_profesionales','Deportistas profesionales'],['artistas_interpretes','Artistas, intérpretes o ejecutantes'],['trabajo_domicilio','Trabajo a domicilio'],['trabajadoras_hogar','Personas trabajadoras del hogar'],['industria_familiar','Industria familiar'],['mineria_prospeccion_preparacion','Minería en prospección/preparación'],['plataformas_maritimas','Plataformas marítimas'],['agentes_comercio_exterior','Agentes de comercio/ventas fuera del domicilio patronal'],['confianza_autonomia','Personal de confianza con autonomía efectiva']].map(x=>'<option value="'+x[0]+'" '+(p.exemptionReason===x[0]?'selected':'')+'>'+x[1]+'</option>').join('')+'</select>'+
+        '<label>Fundamento y evidencia de la excepción</label><textarea name="exceptionEvidence" maxlength="500" placeholder="Describe el supuesto aplicable y la evidencia documental">'+esc(p.exceptionEvidence||'')+'</textarea>'+
+        '<label class="legal-check"><input type="checkbox" name="autonomyConfirmed" '+(p.autonomyConfirmed?'checked':'')+'> Para personal de confianza, confirmo autonomía efectiva para organizar, distribuir, interrumpir y reanudar el tiempo de trabajo.</label>'+
+        '<label class="legal-check"><input type="checkbox" name="voluntaryElectronicRecord" '+(p.voluntaryElectronicRecord?'checked':'')+'> Aunque exista excepción, esta persona utilizará voluntariamente ASISTIA.</label>'+
         '<button class="btn secondary full" type="submit">Guardar ficha laboral</button></form>';
     }).join('<div class="divider"></div>');
   }
@@ -316,7 +323,7 @@
         const panel=root.querySelector('#legal-workmode-panel');if(panel)panel.remove();return decorate();
       }
       if(form.id==='legal-company-form'){
-        await L.saveCompany({legalName:form.querySelector('#legal-name').value,rfc:form.querySelector('#legal-rfc').value,employerRegistration:form.querySelector('#legal-reg').value,workCenter:form.querySelector('#legal-center').value,address:form.querySelector('#legal-address').value,state:form.querySelector('#legal-state').value,privacyContact:form.querySelector('#legal-privacy-contact').value,privacyEmail:form.querySelector('#legal-privacy-email').value,privacyPhone:form.querySelector('#legal-privacy-phone').value,privacyRetention:form.querySelector('#legal-privacy-retention').value,privacyBiometricRetention:form.querySelector('#legal-privacy-biometrics').value,privacyTransfers:form.querySelector('#legal-privacy-transfers').value,privacyLimits:form.querySelector('#legal-privacy-limits').value,privacyChanges:form.querySelector('#legal-privacy-changes').value,privacyRevocationProcedure:form.querySelector('#legal-privacy-revocation').value});
+        await L.saveCompany({legalName:form.querySelector('#legal-name').value,rfc:form.querySelector('#legal-rfc').value,employerRegistration:form.querySelector('#legal-reg').value,workCenter:form.querySelector('#legal-center').value,centerEmployeeCount:form.querySelector('#legal-center-count').value,address:form.querySelector('#legal-address').value,state:form.querySelector('#legal-state').value,privacyContact:form.querySelector('#legal-privacy-contact').value,privacyEmail:form.querySelector('#legal-privacy-email').value,privacyPhone:form.querySelector('#legal-privacy-phone').value,privacyRetention:form.querySelector('#legal-privacy-retention').value,privacyBiometricRetention:form.querySelector('#legal-privacy-biometrics').value,privacyTransfers:form.querySelector('#legal-privacy-transfers').value,privacyLimits:form.querySelector('#legal-privacy-limits').value,privacyChanges:form.querySelector('#legal-privacy-changes').value,privacyRevocationProcedure:form.querySelector('#legal-privacy-revocation').value});
         toast('Datos patronales guardados. Si cambiaron datos descritos en el aviso, se exigirá generar y entregar una nueva versión.','success');
         const panel=root.querySelector('#legal-employer-panel');if(panel)panel.remove();return decorate();
       }
@@ -327,6 +334,8 @@
       if(form.classList.contains('legal-profile-form')){
         const employeeId=form.dataset.employeeId;const employee=(await C.employees()).find(e=>e.id===employeeId);
         const data=Object.fromEntries(new FormData(form).entries());
+        data.autonomyConfirmed=!!form.querySelector('[name="autonomyConfirmed"]')?.checked;
+        data.voluntaryElectronicRecord=!!form.querySelector('[name="voluntaryElectronicRecord"]')?.checked;
         const now=new Date();const today=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
         const separationDue=!!(data.separationDate&&data.separationDate<=today&&employee&&employee.active);
         let adminPin=null;
