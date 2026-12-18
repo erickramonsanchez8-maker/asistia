@@ -271,7 +271,14 @@
   }
 
   async function getDailyRecords(employeeId, day = localDay()) {
-    return (await all('records')).filter(r => r.employeeId === employeeId && r.day === day).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const records=(await all('records')).filter(r => r.employeeId === employeeId && r.day === day);
+    if (window.AsistiaCompliance && typeof window.AsistiaCompliance.alternatives === 'function') {
+      const alternatives=await window.AsistiaCompliance.alternatives();
+      for (const item of alternatives) if (item.employeeId===employeeId && item.originalDay===day) {
+        records.push(Object.assign({},item,{day:item.originalDay,createdAt:item.originalAt,alternative:true}));
+      }
+    }
+    return records.sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
   }
   function nextActions(records) {
     if (!records.length) return ['entrada'];
@@ -293,6 +300,9 @@
       device: 'ASISTIA Móvil', immutable: true
     };
     const storedRecord = await encodeStored('records', record);
+    const alternativeRecords = window.AsistiaCompliance && typeof window.AsistiaCompliance.alternatives === 'function'
+      ? (await window.AsistiaCompliance.alternatives()).filter(item=>item.employeeId===employeeId && item.originalDay===day)
+      : [];
     const db = await openDB();
     try {
       const tx = db.transaction('records', 'readwrite');
@@ -304,7 +314,9 @@
       });
       const request = tx.objectStore('records').index('day').getAll(day);
       request.onsuccess = () => {
-        const current = request.result.filter(r => r.employeeId === employeeId).sort((a,b) => a.createdAt.localeCompare(b.createdAt));
+        const current = request.result.filter(r => r.employeeId === employeeId)
+          .concat(alternativeRecords.map(item=>Object.assign({},item,{createdAt:item.originalAt,day:item.originalDay,alternative:true})))
+          .sort((a,b) => a.createdAt.localeCompare(b.createdAt));
         if (!nextActions(current).includes(type)) {
           validationError = new Error('Ese movimiento no corresponde al estado actual de la jornada.');
           tx.abort();
