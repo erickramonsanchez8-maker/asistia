@@ -331,6 +331,12 @@
         const current = request.result
           .concat(alternativeRecords.map(item=>Object.assign({},item,{createdAt:item.originalAt,day:item.originalDay,alternative:true})))
           .sort((a,b) => a.createdAt.localeCompare(b.createdAt));
+        const latest=current[current.length-1];
+        if(latest && Date.parse(record.createdAt)<=Date.parse(latest.createdAt)){
+          validationError=new Error('La hora del dispositivo no avanza respecto de la última marcación. Corrige el reloj antes de registrar o documenta la incidencia por el procedimiento alternativo.');
+          tx.abort();
+          return;
+        }
         if (!nextActions(current).includes(type)) {
           validationError = new Error('Ese movimiento no corresponde al estado actual de la jornada.');
           tx.abort();
