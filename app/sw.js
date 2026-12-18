@@ -1,4 +1,4 @@
-const CACHE_NAME='asistia-mobile-20261217-2';
+const CACHE_NAME='asistia-mobile-20261217-4';
 const APP='/asistia/app/';
 const PRECACHE=[
   APP,
