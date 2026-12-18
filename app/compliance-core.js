@@ -404,7 +404,9 @@
         sessions.push({
           employeeId,employeeNo:session.employeeNo,employeeName:session.employeeName,
           day:start.getFullYear()+'-'+String(start.getMonth()+1).padStart(2,'0')+'-'+String(start.getDate()).padStart(2,'0'),
-          startAt:session.startAt,endAt:incomplete?null:endAt,workMode:session.workMode,
+          startAt:session.startAt,endAt:incomplete?null:endAt,
+          endDay:incomplete?null:(()=>{const d=new Date(endAt);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');})(),
+          workMode:session.workMode,
           workedMinutes:worked,ordinaryMinutes:Math.min(worked,target),
           overtimeMinutes:Math.max(0,worked-target),scheduledMinutes:target,incomplete
         });
