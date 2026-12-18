@@ -431,8 +431,8 @@
     if (!employeePin || !(await verifyPasswordRecord(employeePin, employee.pin))) {
       throw new Error('El empleado debe confirmar su identidad con su PIN actual.');
     }
-    if (!Array.isArray(descriptors) || descriptors.length !== 4) {
-      throw new Error('El registro facial debe contener exactamente cuatro muestras.');
+    if (!Array.isArray(descriptors) || descriptors.length !== 5) {
+      throw new Error('El registro facial debe contener exactamente cinco muestras.');
     }
     const clean = descriptors.map(d => Array.from(d || [], Number));
     if (clean.some(d => d.length !== 128 || d.some(n => !Number.isFinite(n)))) {
