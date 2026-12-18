@@ -546,7 +546,7 @@
       const recordDate = new Date(record.createdAt);
       const deadline = new Date(recordDate.getFullYear(),recordDate.getMonth(),recordDate.getDate()+15,23,59,59,999).getTime();
       const now = Date.now();
-      if (!Number.isFinite(recordDate.getTime()) || now < recordDate.getTime() || now > deadline) throw new Error('El plazo de 15 días naturales para solicitar aclaración de este registro ha concluido.');
+      if (!Number.isFinite(recordDate.getTime()) || now < recordDate.getTime() || now > deadline) throw new Error('El plazo de 15 días siguientes para solicitar aclaración de este registro ha concluido.');
       const item = await originalClarification(employeeId, recordId, message);
       await appendLedger('clarification_requested', item, 'trabajador');
       return item;
