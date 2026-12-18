@@ -161,6 +161,8 @@
     v.rfc = String(v.rfc || '').trim().toUpperCase();
     v.employerRegistration = String(v.employerRegistration || '').trim().toUpperCase();
     v.workCenter = String(v.workCenter || '').trim().slice(0,150);
+    v.centerEmployeeCount = v.centerEmployeeCount === '' || v.centerEmployeeCount === null || v.centerEmployeeCount === undefined ? null : Math.floor(Number(v.centerEmployeeCount));
+    if (v.centerEmployeeCount !== null && (!Number.isInteger(v.centerEmployeeCount) || v.centerEmployeeCount < 1 || v.centerEmployeeCount > 100000)) throw new Error('Indica un número válido de 1 a 100,000 personas trabajadoras en este centro.');
     v.address = String(v.address || '').trim().slice(0,240);
     for (const key of ['privacyContact','privacyEmail','privacyPhone','privacyRetention','privacyBiometricRetention','privacyTransfers','privacyLimits','privacyChanges','privacyRevocationProcedure']) v[key] = String(v[key] || '').trim();
     if (!v.legalName) throw new Error('Captura la razón social o nombre de la persona empleadora.');
@@ -190,6 +192,16 @@
     v.hireDate = String(v.hireDate || '');
     v.dailyMinutes = Math.max(0, Math.min(1440, Number(v.dailyMinutes) || 480));
     v.separationDate = String(v.separationDate || '');
+    v.exemptionReason = String(v.exemptionReason || '');
+    v.exceptionEvidence = String(v.exceptionEvidence || '').trim().slice(0,500);
+    v.autonomyConfirmed = data && (data.autonomyConfirmed === true || data.autonomyConfirmed === 'on') ? true : false;
+    v.voluntaryElectronicRecord = data && (data.voluntaryElectronicRecord === true || data.voluntaryElectronicRecord === 'on') ? true : false;
+    const allowedExemptions=['buques','tripulaciones_aeronauticas','ferrocarrilero','autotransporte','maniobras_servicio_publico','deportistas_profesionales','artistas_interpretes','trabajo_domicilio','trabajadoras_hogar','industria_familiar','mineria_prospeccion_preparacion','plataformas_maritimas','agentes_comercio_exterior','confianza_autonomia'];
+    if(v.exemptionReason && !allowedExemptions.includes(v.exemptionReason)) throw new Error('La excepción seleccionada no es válida.');
+    if(v.exemptionReason && v.exceptionEvidence.length<8) throw new Error('Documenta el fundamento y evidencia de la excepción (mínimo 8 caracteres).');
+    if(v.exemptionReason==='confianza_autonomia' && !v.autonomyConfirmed) throw new Error('La excepción de confianza exige confirmar autonomía efectiva para organizar el tiempo de trabajo.');
+    if(v.exemptionReason && !v.voluntaryElectronicRecord) v.electronicRegistrationStatus='excepted';
+    else v.electronicRegistrationStatus=v.exemptionReason?'voluntary':'required';
     if (v.curp && !validCurp(v.curp)) throw new Error('La CURP no tiene el formato de 18 caracteres esperado.');
     if (v.position.length > 100) throw new Error('El puesto es demasiado largo.');
     v.updatedAt = new Date().toISOString();
@@ -463,12 +475,32 @@
     }
     return result;
   }
+  async function registrationApplicability() {
+    const employer=await company();
+    const count=Number(employer.centerEmployeeCount)||0;
+    if(!count)return {status:'pending',count:null,label:'Pendiente de clasificar',effectiveDate:null,mandatory:false,exempt:false};
+    if(count<=10)return {status:'micro',count,label:'Microcentro de trabajo · 1 a 10 personas',effectiveDate:null,mandatory:false,exempt:true};
+    if(count<=50)return {status:'small',count,label:'Pequeño · 11 a 50 personas',effectiveDate:'2030-01-01',mandatory:true,exempt:false};
+    if(count<=250)return {status:'medium',count,label:'Mediano · 51 a 250 personas',effectiveDate:'2029-01-01',mandatory:true,exempt:false};
+    return {status:'large',count,label:'Grande · 251 o más personas',effectiveDate:'2027-05-01',mandatory:true,exempt:false};
+  }
+  async function retentionSummary() {
+    const profilesList=await profiles();
+    const rows=profilesList.map(p=>{
+      if(!p.separationDate)return {employeeId:p.employeeId,employeeNo:p.employeeNo,employeeName:p.employeeName,status:'active',minimumRetentionUntil:null,retain:true};
+      const date=new Date(p.separationDate+'T12:00:00');
+      date.setFullYear(date.getFullYear()+1);
+      const until=date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
+      return {employeeId:p.employeeId,employeeNo:p.employeeNo,employeeName:p.employeeName,status:'separated',minimumRetentionUntil:until,retain:localDateTimeValue().slice(0,10)<=until};
+    });
+    return {rule:'Conservar durante toda la relación laboral y al menos un año después de su terminación.',active:rows.filter(x=>x.status==='active').length,postTermination:rows.filter(x=>x.status==='separated'&&x.retain).length,reviewEligible:rows.filter(x=>x.status==='separated'&&!x.retain).length,rows};
+  }
   async function stats() {
-    const [ledger, alt, incidents, trainings, profilesList, companyData, impl] = await Promise.all([list('ledger'),list('alternative'),list('incident'),list('training'),profiles(),company(),checklist()]);
-    return { ledgerCount:ledger.length, alternativeCount:alt.length, incidentCount:incidents.length, trainingCount:trainings.length, profileCount:profilesList.length, company:companyData, implementation:impl };
+    const [ledger, alt, incidents, trainings, profilesList, companyData, impl, applicabilityData, retention] = await Promise.all([list('ledger'),list('alternative'),list('incident'),list('training'),profiles(),company(),checklist(),registrationApplicability(),retentionSummary()]);
+    return { ledgerCount:ledger.length, alternativeCount:alt.length, incidentCount:incidents.length, trainingCount:trainings.length, profileCount:profilesList.length, company:companyData, implementation:impl, applicability:applicabilityData, retention };
   }
 
-  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, registerPrivacyNoticeHash, currentPrivacyNotice, invalidatePrivacyNotice, acknowledgePrivacyNotice, hasNoticeAcknowledged, noticeAcknowledgements, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addCorrection, corrections, addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, addBackup, restoreIntegralBackup, exportVaultItems, attendanceMirrors:() => list('attendance-mirror'), readIntegralBackup, stats, localDateTimeValue, validCurp };
+  const api = { company, saveCompany, profile, profiles, saveProfile, workMode, setWorkMode, registerPrivacyNoticeHash, currentPrivacyNotice, invalidatePrivacyNotice, acknowledgePrivacyNotice, hasNoticeAcknowledged, noticeAcknowledgements, addAlternative, alternatives:() => list('alternative'), addIncident, incidents:() => list('incident'), addCorrection, corrections, addTraining, trainings:() => list('training'), checklist, saveChecklist, appendLedger, verifyLedger, hoursSummary, registrationApplicability, retentionSummary, addBackup, restoreIntegralBackup, exportVaultItems, attendanceMirrors:() => list('attendance-mirror'), readIntegralBackup, stats, localDateTimeValue, validCurp };
   window.AsistiaCompliance = api;
 
   const C = window.AsistiaCore;
@@ -525,6 +557,7 @@
       const legalProfile = await profile(employeeId);
       if(!employer.legalName || (!employer.rfc && !employer.employerRegistration) || !employer.address || !employer.privacyContact || !employer.privacyEmail || !employer.privacyPhone) throw new Error('Antes de marcar, administración debe completar los datos patronales y contacto de privacidad en Ajustes.');
       if(!employee || !legalProfile.curp || !validCurp(legalProfile.curp) || !legalProfile.position) throw new Error('Antes de marcar, administración debe completar CURP y puesto del trabajador en Personal.');
+      if(legalProfile.exemptionReason && !legalProfile.voluntaryElectronicRecord) throw new Error('Este trabajador está documentado como exceptuado del registro electrónico. Si el centro desea usar ASISTIA voluntariamente, activa esa opción en su expediente.');
       if(!(await hasNoticeAcknowledged(employeeId))) throw new Error('Antes de marcar, confirma que recibiste el aviso de privacidad en Mi jornada.');
       const record = await originalAttendance(employeeId, type);
       const mode = await workMode(employeeId);
