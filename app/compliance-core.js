@@ -37,21 +37,31 @@
     tx.objectStore('meta').put(value);
     await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
   }
+  let vaultKeyPromise = null;
+  let signingKeysPromise = null;
   async function vaultKey() {
-    const saved = await metaGet('vault-key');
-    if (saved && saved.value) return saved.value;
-    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-    await metaPut({ key: 'vault-key', value: key });
-    return key;
+    if (vaultKeyPromise) return vaultKeyPromise;
+    vaultKeyPromise = (async () => {
+      const saved = await metaGet('vault-key');
+      if (saved && saved.value) return saved.value;
+      const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      await metaPut({ key: 'vault-key', value: key });
+      return key;
+    })().catch(error => { vaultKeyPromise = null; throw error; });
+    return vaultKeyPromise;
   }
   async function signingKeys() {
-    const saved = await metaGet('signing-keys');
-    if (saved && saved.privateKey && saved.publicKey && saved.publicKeyBytes) return saved;
-    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
-    const publicBytes = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
-    const record = { key: 'signing-keys', privateKey: pair.privateKey, publicKey: pair.publicKey, publicKeyBytes: toB64(publicBytes) };
-    await metaPut(record);
-    return record;
+    if (signingKeysPromise) return signingKeysPromise;
+    signingKeysPromise = (async () => {
+      const saved = await metaGet('signing-keys');
+      if (saved && saved.privateKey && saved.publicKey && saved.publicKeyBytes) return saved;
+      const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+      const publicBytes = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
+      const record = { key: 'signing-keys', privateKey: pair.privateKey, publicKey: pair.publicKey, publicKeyBytes: toB64(publicBytes) };
+      await metaPut(record);
+      return record;
+    })().catch(error => { signingKeysPromise = null; throw error; });
+    return signingKeysPromise;
   }
   function randomBytes(n) { const b = new Uint8Array(n); crypto.getRandomValues(b); return b; }
   function toB64(bytes) {
