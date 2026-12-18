@@ -620,17 +620,20 @@
     };
     const originalSetActive = C.setEmployeeActive.bind(C);
     C.setEmployeeActive = async (...args) => {
+      let profileData=null, todayLocal=null;
+      if(args[1]===false){
+        profileData=await profile(args[0]);
+        const today=new Date();
+        todayLocal=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
+        if(!profileData.separationDate) throw new Error('Antes de dar de baja a la persona, registra su fecha efectiva de terminación en el expediente laboral.');
+        if(profileData.separationDate>todayLocal) throw new Error('La fecha de terminación es futura. Desactiva el acceso cuando llegue la fecha efectiva de baja.');
+      }
       const result = await originalSetActive(...args);
       await appendLedger('employee_status_changed', { employeeId:args[0], active:args[1] }, 'administración');
       if (args[1] === false) {
-        const profileData = await profile(args[0]);
-        const today = new Date();
-        const todayLocal = today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
-        if (profileData.separationDate && profileData.separationDate <= todayLocal) {
-          const employee = (await C.employees()).find(x=>x.id===args[0]);
-          if (employee && employee.hasFaceRecognition) await C.removeFace(args[0], args[2]);
-          await appendLedger('employee_separated', { employeeId:args[0], separationDate:profileData.separationDate, biometricRemoved:!!(employee && employee.hasFaceRecognition) }, 'administración');
-        }
+        const employee = (await C.employees()).find(x=>x.id===args[0]);
+        if (employee && employee.hasFaceRecognition) await C.removeFace(args[0], args[2]);
+        await appendLedger('employee_separated', { employeeId:args[0], separationDate:profileData.separationDate, biometricRemoved:!!(employee && employee.hasFaceRecognition), minimumRecordRetentionUntil:(()=>{const d=new Date(profileData.separationDate+'T12:00:00');d.setFullYear(d.getFullYear()+1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');})() }, 'administración');
       }
       return result;
     };
