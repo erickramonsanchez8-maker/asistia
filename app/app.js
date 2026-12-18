@@ -134,93 +134,47 @@
     const enrolling = mode === 'enroll';
     return new Promise((resolve, reject) => {
       const dialog = document.createElement('dialog');
-      dialog.className = 'app-dialog face-dialog';
-      dialog.innerHTML = '<div class="face-dialog-head"><div class="eyebrow">ASISTIA · RECONOCIMIENTO FACIAL</div><h2>' + (enrolling ? 'Registrar rostro' : 'Verificar identidad') + '</h2><p>' + (enrolling ? 'Toma cuatro muestras con pequeños cambios de orientación.' : 'Coloca tu rostro frente a la cámara y captura una muestra.') + '</p></div>' +
-        '<div class="face-video-wrap"><video id="face-video" autoplay muted playsinline></video><div class="face-frame"></div></div>' +
-        (enrolling ? '<div class="notice subtle"><b>Finalidad:</b> comparar tu rostro con tu plantilla para identificarte al marcar asistencia. Se cifra la plantilla matemática en este dispositivo. No se guardan fotos ni vídeo. El acceso con PIN sigue disponible y no depende de utilizar reconocimiento facial.</div><label class="face-consent"><input id="face-consent" type="checkbox"><span>He recibido y leído el aviso de privacidad integral; consiento expresamente el tratamiento de mi plantilla biométrica para la finalidad indicada. Sé que puedo usar PIN y retirar el consentimiento.</span></label>' : '') +
-        '<p id="face-status" class="face-status">Primero activa la cámara. El vídeo se procesa localmente y no se guarda.</p>' +
-        '<div class="dialog-actions face-actions"><button id="face-cancel" class="btn secondary" type="button">Cancelar</button><button id="face-start" class="btn primary" type="button" ' + (enrolling ? 'disabled' : '') + '>Activar cámara</button><button id="face-capture" class="btn biometric" type="button" disabled hidden>' + (enrolling ? 'Capturar muestra 1 de 4' : 'Capturar rostro') + '</button></div>';
+      dialog.className = 'app-dialog face-dialog face-scanner-dialog';
+      dialog.innerHTML = '<div class="face-dialog-head"><div class="eyebrow">ASISTIA · RECONOCIMIENTO FACIAL</div><h2>' +
+        (enrolling ? 'Registrar rostro' : 'Verificar identidad') + '</h2><p>' +
+        (enrolling ? 'Registra cinco muestras consistentes con buena iluminación.' : 'Centra tu rostro y permite que el escáner capture una muestra.') +
+        '</p></div><div id="asistia-face-scanner-host"></div>' +
+        (enrolling ? '<div class="notice subtle"><b>Tratamiento biométrico:</b> la cámara y el análisis se ejecutan en este teléfono. Sólo se conserva una plantilla matemática cifrada; no se guardan fotografías ni vídeo. El PIN permanece disponible como alternativa.</div><label class="face-consent"><input id="face-consent" type="checkbox"><span>He recibido y leído el aviso de privacidad integral; consiento expresamente el tratamiento de mi plantilla biométrica para autenticar mis marcaciones. Sé que puedo usar PIN y retirar mi consentimiento.</span></label>' : '') +
+        '<p id="face-status" class="face-status" role="status" aria-live="polite">Preparando escáner…</p>' +
+        '<div class="dialog-actions face-actions"><button id="face-cancel" class="btn secondary" type="button">Cancelar</button><button id="face-start" class="btn primary" type="button" ' + (enrolling ? 'disabled' : '') + '>Activar cámara</button><button id="face-capture" class="btn biometric" type="button" disabled hidden>' + (enrolling ? 'Capturar cinco muestras' : 'Verificar rostro') + '</button></div>';
       document.body.appendChild(dialog);
-      let stream = null, done = false, samples = [];
-      const video=dialog.querySelector('#face-video'),status=dialog.querySelector('#face-status');
-      const start=dialog.querySelector('#face-start'),capture=dialog.querySelector('#face-capture');
-      const cancel=dialog.querySelector('#face-cancel'),consent=dialog.querySelector('#face-consent');
-      video.playsInline = true;
-      video.muted = true;
-      const finish=(error,value)=>{
-        if(done)return; done=true;
-        activeFaceAbort = null;
-        if(stream)stream.getTracks().forEach(track=>track.stop());
-        video.srcObject = null;
-        try{if(dialog.open)dialog.close();}catch{}
-        dialog.remove(); if(error)reject(error);else resolve(value);
-      };
-      activeFaceAbort = () => finish(new Error('La cámara se cerró al salir de ASISTIA.'));
+      const host=dialog.querySelector('#asistia-face-scanner-host'), status=dialog.querySelector('#face-status');
+      const start=dialog.querySelector('#face-start'), capture=dialog.querySelector('#face-capture');
+      const cancel=dialog.querySelector('#face-cancel'), consent=dialog.querySelector('#face-consent');
+      let scanner=null, done=false, busy=false;
+      const cleanup=async()=>{try{if(scanner){await scanner.stopCamera();scanner.destroy();}}catch{}activeFaceAbort=null;if(dialog.open)dialog.close();dialog.remove();};
+      const finish=async(error,value)=>{if(done)return;done=true;await cleanup();if(error)reject(error);else resolve(value);};
+      activeFaceAbort=()=>finish(new Error('El escáner se cerró al salir de ASISTIA.'));
       cancel.addEventListener('click',()=>finish(new Error('Proceso de reconocimiento facial cancelado.')));
       dialog.addEventListener('cancel',ev=>{ev.preventDefault();finish(new Error('Proceso de reconocimiento facial cancelado.'));});
-      if(consent)consent.addEventListener('change',()=>{start.disabled=!consent.checked;});
-      start.addEventListener('click',async()=>{
-        start.disabled=true;status.textContent='Solicitando permiso de cámara…';
-        try{
-          if(!navigator.mediaDevices?.getUserMedia)throw new Error('Este navegador no permite usar la cámara. Abre ASISTIA desde Safari o Chrome actualizado mediante HTTPS.');
-          const constraints=[
-            {audio:false,video:{facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480}}},
-            {audio:false,video:true}
-          ];
-          let cameraError;
-          for(const config of constraints){
-            try{stream=await navigator.mediaDevices.getUserMedia(config);break;}
-            catch(error){cameraError=error;}
-          }
-          if(!stream)throw cameraError||new Error('No fue posible abrir la cámara.');
-          video.srcObject=stream;
-          await video.play();
-          await waitForVideoFrame(video);
-          status.textContent='Cargando modelos faciales. La primera carga puede tardar un poco…';
-          await loadFaceModels();
-          status.textContent=enrolling?'Muestra 1 de 4: mira de frente a la cámara.':'Alinea tu rostro dentro del marco y pulsa capturar.';
-          start.hidden=true;capture.hidden=false;capture.disabled=false;
-        }catch(error){
-          if(stream){stream.getTracks().forEach(track=>track.stop());stream=null;}
-          video.srcObject=null;
-          const name=error && error.name;
-          const hint=name==='NotAllowedError'?' Permite el acceso a la cámara en Ajustes del navegador.':name==='NotFoundError'?' No se encontró una cámara disponible.':name==='NotReadableError'?' La cámara está ocupada por otra aplicación.':'';
-          status.textContent=(error.message||'No se pudo iniciar la cámara.')+hint;
-          start.disabled=!!(consent&&!consent.checked);
-        }
-      });
-      capture.addEventListener('click',async()=>{
-        if(enrolling && (!consent || !consent.checked)){status.textContent='Debes confirmar la lectura del aviso y tu consentimiento. No se registró ninguna muestra.';capture.disabled=false;return;}
-        capture.disabled=true;status.textContent='Analizando imagen…';
-        try{
-          await waitForVideoFrame(video,5000);
-          const primary = new faceapi.TinyFaceDetectorOptions({inputSize:608,scoreThreshold:0.30});
-          let detections=await faceapi.detectAllFaces(video,primary).withFaceLandmarks().withFaceDescriptors();
-          if(!detections.length){
-            status.textContent='Buscando rostro con mayor sensibilidad…';
-            const fallback = new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:0.22});
-            detections=await faceapi.detectAllFaces(video,fallback).withFaceLandmarks().withFaceDescriptors();
-          }
-          if(detections.length!==1){
-            status.textContent=detections.length===0?'No detecté un rostro. Centra la cara, mira a la cámara, mejora la iluminación y evita contraluz.':'Hay más de un rostro en la imagen. Deja sólo a una persona frente a la cámara.';
-            capture.disabled=false;return;
-          }
-          const descriptor=Array.from(detections[0].descriptor);
-          if(enrolling){
-            if(samples.length&&faceVectorDistance(samples[0],descriptor)>0.58){
-              status.textContent='Las muestras no parecen corresponder al mismo rostro. Vuelve a iniciar el registro.';
-              samples=[];capture.textContent='Capturar muestra 1 de 4';capture.disabled=false;return;
-            }
-            samples.push(descriptor);
-            if(samples.length<4){
-              const prompts=['Mira de frente a la cámara.','Gira ligeramente el rostro a la izquierda.','Gira ligeramente el rostro a la derecha.'];
-              status.textContent='Muestra '+(samples.length+1)+' de 4: '+prompts[samples.length-1];
-              capture.textContent='Capturar muestra '+(samples.length+1)+' de 4';capture.disabled=false;return;
-            }
-            finish(null,samples);
-          }else finish(null,[descriptor]);
-        }catch(error){status.textContent=(error.message||'No se pudo analizar el rostro.')+' Puedes utilizar tu PIN mientras tanto.';capture.disabled=false;}
-      });
+      if(consent)consent.addEventListener('change',()=>{start.disabled=!consent.checked||busy;});
+      (async()=>{try{
+        if(!window.ASISTIAFaceScanner)throw new Error('No se cargó el módulo facial. Recarga ASISTIA e inténtalo de nuevo.');
+        scanner=window.ASISTIAFaceScanner;
+        const initialized=await scanner.init(host,{autoLoadModels:false,minSamples:5,threshold:0.45,matchStrategy:'min',autoStopCamera:true,keepEnrollmentInMemory:false,
+          modelBaseUrls:['https://justadudewhohacks.github.io/face-api.js/models/','https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights/','https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights/'],
+          onError:error=>{if(!done)status.textContent=error.message||'Error en el escáner facial.';}});
+        if(!initialized.success)throw new Error(initialized.error?.message||'No se pudo iniciar el escáner facial.');
+        host.querySelector('.asf-modes')?.setAttribute('hidden','');host.querySelector('.asf-actions')?.setAttribute('hidden','');
+        status.textContent='Escáner listo. Activa la cámara para continuar.';
+      }catch(error){status.textContent=error.message||'No se pudo preparar el escáner.';start.disabled=true;}})();
+      start.addEventListener('click',async()=>{if(done||busy||!scanner)return;busy=true;start.disabled=true;status.textContent='Cargando modelos y solicitando acceso a la cámara…';try{
+        const models=await scanner.loadModels();if(!models.success)throw new Error(models.error?.message||'No se pudieron cargar los modelos faciales.');
+        const camera=await scanner.startCamera();if(!camera.success)throw new Error(camera.error?.message||'No se pudo iniciar la cámara.');
+        status.textContent=enrolling?'Cámara activa. Mantén el rostro centrado mientras se capturan cinco muestras.':'Cámara activa. Pulsa verificar para analizar tu rostro.';
+        capture.hidden=false;capture.disabled=false;
+      }catch(error){status.textContent=error.message||'No se pudo activar la cámara.';start.disabled=!!(consent&&!consent.checked);}finally{busy=false;}});
+      capture.addEventListener('click',async()=>{if(done||busy||!scanner)return;if(enrolling&&(!consent||!consent.checked)){status.textContent='Debes aceptar el aviso antes del registro biométrico.';return;}
+        busy=true;capture.disabled=true;status.textContent=enrolling?'Capturando cinco muestras consistentes…':'Verificando el rostro…';try{
+          const result=enrolling?await scanner.captureEnrollment():await scanner.captureVerification();
+          if(!result.success)throw new Error(result.error?.message||'No se pudo completar el escaneo facial.');
+          await finish(null,enrolling?result.descriptors:[result.descriptor]);
+        }catch(error){status.textContent=(error.message||'No se pudo analizar el rostro.')+' Puedes utilizar tu PIN.';capture.disabled=false;}finally{busy=false;}});
       if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
     });
   }
@@ -281,7 +235,7 @@
       content += card('Mis aclaraciones', clarifications.length ? '<div class="record-list">' + clarifications.map(c => clarificationRow(c)).join('') + '</div>' : empty('No has enviado aclaraciones.'));
     } else if (activeTab === 'seguridad') {
       const hasFace = !!(await C.employees()).find(x => x.id === e.id)?.hasFaceRecognition;
-      content += card('Seguridad de la cuenta', '<div class="security-status"><span class="security-icon">◎</span><div><b>' + (hasFace ? 'Reconocimiento facial activo' : 'Reconocimiento facial sin configurar') + '</b><p>' + (hasFace ? 'Tu plantilla facial está registrada localmente en este teléfono.' : 'Registra cuatro muestras de tu rostro para habilitar el acceso facial.') + '</p></div></div>' +
+      content += card('Seguridad de la cuenta', '<div class="security-status"><span class="security-icon">◎</span><div><b>' + (hasFace ? 'Reconocimiento facial activo' : 'Reconocimiento facial sin configurar') + '</b><p>' + (hasFace ? 'Tu plantilla facial está registrada localmente en este teléfono.' : 'Registra cinco muestras de tu rostro para habilitar el acceso facial.') + '</p></div></div>' +
         '<button class="btn ' + (hasFace ? 'secondary' : 'primary') + ' full" type="button" data-action="' + (hasFace ? 'remove-own-face' : 'register-face') + '">' + (hasFace ? 'Eliminar mi plantilla facial' : 'Registrar mi rostro') + '</button>' +
         '<div class="notice warning"><b>Privacidad y límites:</b> el vídeo se procesa en este teléfono y no se almacena. Se conserva una plantilla matemática facial local. No hay detección certificada de vida: una fotografía o pantalla podría engañar al sistema. Conserva el PIN como alternativa y no uses el reconocimiento como única prueba de identidad laboral.</div>') ;
       content += card('Cambiar mi PIN', '<form id="change-employee-pin" class="form-stack compact">' + field('PIN actual','old-pin','password','6 dígitos','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required') + field('Nuevo PIN','new-pin','password','6 dígitos','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required') + field('Confirmar PIN','new-pin-2','password','Repite el nuevo PIN','inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required') + '<button class="btn primary full" type="submit">Actualizar PIN</button></form>');
@@ -503,7 +457,7 @@
         if (action.dataset.action === 'logout') { session = null; clearEmployeeAuthContext(); activeTab = 'inicio'; clearTimeout(idleTimer); clearInterval(window.__asistiaClock); return render(); }
         if (action.dataset.action === 'admin-login') return adminLoginDialog();
         if (action.dataset.action === 'register-face') {
-          const pin = await ask('Registrar mi rostro', 'Introduce tu PIN personal. Después acepta el aviso y toma cuatro muestras de tu rostro.', 'password', 'PIN personal');
+          const pin = await ask('Registrar mi rostro', 'Introduce tu PIN personal. Después acepta el aviso y toma cinco muestras de tu rostro.', 'password', 'PIN personal');
           if (pin === null) return;
           const samples = await openFaceCamera('enroll');
           await C.registerFace(session.employee.id, samples, pin);
