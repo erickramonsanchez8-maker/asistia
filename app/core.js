@@ -271,16 +271,7 @@
   }
 
   async function getDailyRecords(employeeId, day = localDay()) {
-    const allEvents=(await all('records')).filter(r=>r.employeeId===employeeId);
-    if (window.AsistiaCompliance && typeof window.AsistiaCompliance.alternatives === 'function') {
-      const alternatives=await window.AsistiaCompliance.alternatives();
-      for (const item of alternatives) if (item.employeeId===employeeId) allEvents.push(Object.assign({},item,{day:item.originalDay,createdAt:item.originalAt,alternative:true}));
-    }
-    allEvents.sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
-    const today=allEvents.filter(r=>r.day===day);
-    if (today.length || !allEvents.length || allEvents[allEvents.length-1].type==='salida') return today;
-    const lastEntry=allEvents.map((r,i)=>({r,i})).filter(x=>x.r.type==='entrada').at(-1);
-    return lastEntry ? allEvents.slice(lastEntry.i) : today;
+    return (await all('records')).filter(r => r.employeeId === employeeId && r.day === day).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
   function nextActions(records) {
     if (!records.length) return ['entrada'];
