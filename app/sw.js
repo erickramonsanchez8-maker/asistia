@@ -1,10 +1,12 @@
-const CACHE_NAME='asistia-mobile-20261217-4';
+const CACHE_NAME='asistia-mobile-20261218-1';
 const APP='/asistia/app/';
 const PRECACHE=[
   APP,
   APP+'index.html',
   APP+'style.css',
   APP+'compliance.css',
+  APP+'face-scanner.css',
+  APP+'face-scanner.js',
   APP+'core.js',
   APP+'compliance-core.js',
   APP+'app.js',
