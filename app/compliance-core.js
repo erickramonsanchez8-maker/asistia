@@ -486,15 +486,18 @@
     return {status:'large',count,label:'Grande · 251 o más personas',effectiveDate:'2027-05-01',mandatory:true,exempt:false};
   }
   async function retentionSummary() {
-    const profilesList=await profiles();
-    const rows=profilesList.map(p=>{
-      if(!p.separationDate)return {employeeId:p.employeeId,employeeNo:p.employeeNo,employeeName:p.employeeName,status:'active',minimumRetentionUntil:null,retain:true};
+    const [profilesList,employeesList]=await Promise.all([profiles(),window.AsistiaCore?window.AsistiaCore.employees():[]]);
+    const profileById=new Map(profilesList.map(p=>[p.employeeId,p]));
+    const today=localDateTimeValue().slice(0,10);
+    const rows=employeesList.map(employee=>{
+      const p=profileById.get(employee.id)||{};
+      if(!p.separationDate)return {employeeId:employee.id,employeeNo:employee.employeeNo,employeeName:employee.name,status:employee.active?'active':'missing_separation_date',minimumRetentionUntil:null,retain:true};
       const date=new Date(p.separationDate+'T12:00:00');
       date.setFullYear(date.getFullYear()+1);
       const until=date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
-      return {employeeId:p.employeeId,employeeNo:p.employeeNo,employeeName:p.employeeName,status:'separated',minimumRetentionUntil:until,retain:localDateTimeValue().slice(0,10)<=until};
+      return {employeeId:employee.id,employeeNo:employee.employeeNo,employeeName:employee.name,status:'separated',minimumRetentionUntil:until,retain:today<=until};
     });
-    return {rule:'Conservar durante toda la relación laboral y al menos un año después de su terminación.',active:rows.filter(x=>x.status==='active').length,postTermination:rows.filter(x=>x.status==='separated'&&x.retain).length,reviewEligible:rows.filter(x=>x.status==='separated'&&!x.retain).length,rows};
+    return {rule:'Conservar durante toda la relación laboral y al menos un año después de su terminación.',active:rows.filter(x=>x.status==='active').length,postTermination:rows.filter(x=>x.status==='separated'&&x.retain).length,reviewEligible:rows.filter(x=>x.status==='separated'&&!x.retain).length,missingSeparationDate:rows.filter(x=>x.status==='missing_separation_date').length,rows};
   }
   async function stats() {
     const [ledger, alt, incidents, trainings, profilesList, companyData, impl, applicabilityData, retention] = await Promise.all([list('ledger'),list('alternative'),list('incident'),list('training'),profiles(),company(),checklist(),registrationApplicability(),retentionSummary()]);
