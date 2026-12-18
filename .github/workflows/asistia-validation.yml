@@ -12,6 +12,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install IndexedDB test runtime
+        run: npm install --no-save --package-lock=false --omit=dev fake-indexeddb@6.2.4
+      - name: Run core integration tests
+        run: node --test tests/asistia-core.test.cjs
       - name: Check JavaScript syntax
         run: |
           for file in app/core.js app/compliance-core.js app/app.js app/compliance-ui.js app/sw.js app/register-sw.js; do
