@@ -77,18 +77,57 @@
   }
 
   let faceModelsPromise = null;
-  const FACE_MODEL_URL = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
+  const FACE_MODEL_URLS = [
+    'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights',
+    'https://unpkg.com/face-api.js@0.22.2/weights'
+  ];
 
   async function loadFaceModels() {
-    if (!window.faceapi) throw new Error('No se pudo cargar el motor facial. Revisa tu conexión e inténtalo otra vez.');
+    if (!window.faceapi) throw new Error('No se cargó face-api.js. Comprueba tu conexión y recarga ASISTIA.');
     if (!faceModelsPromise) {
-      faceModelsPromise = Promise.all([
-        faceapi.nets.tinyFaceDetector.loadFromUri(FACE_MODEL_URL),
-        faceapi.nets.faceLandmark68Net.loadFromUri(FACE_MODEL_URL),
-        faceapi.nets.faceRecognitionNet.loadFromUri(FACE_MODEL_URL)
-      ]).catch(error => { faceModelsPromise = null; throw error; });
+      faceModelsPromise = (async () => {
+        let lastError;
+        for (const baseUrl of FACE_MODEL_URLS) {
+          try {
+            await Promise.all([
+              faceapi.nets.tinyFaceDetector.loadFromUri(baseUrl),
+              faceapi.nets.faceLandmark68Net.loadFromUri(baseUrl),
+              faceapi.nets.faceRecognitionNet.loadFromUri(baseUrl)
+            ]);
+            return baseUrl;
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        throw new Error('No se pudieron descargar los modelos de reconocimiento facial. Comprueba internet, desactiva bloqueadores de contenido y vuelve a intentar. Detalle: ' + (lastError && lastError.message || 'error de descarga'));
+      })().catch(error => { faceModelsPromise = null; throw error; });
     }
-    await faceModelsPromise;
+    return await faceModelsPromise;
+  }
+
+  function waitForVideoFrame(video, timeoutMs = 12000) {
+    return new Promise((resolve, reject) => {
+      if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) return resolve();
+      let timer;
+      const cleanup = () => {
+        clearTimeout(timer);
+        video.removeEventListener('loadeddata', check);
+        video.removeEventListener('playing', check);
+        video.removeEventListener('error', failed);
+      };
+      const check = () => {
+        if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+          cleanup();
+          resolve();
+        }
+      };
+      const failed = () => { cleanup(); reject(new Error('La cámara se abrió, pero no está entregando imagen. Cierra otras apps que puedan usarla y vuelve a intentar.')); };
+      video.addEventListener('loadeddata', check);
+      video.addEventListener('playing', check);
+      video.addEventListener('error', failed);
+      timer = setTimeout(() => { cleanup(); reject(new Error('La cámara tardó demasiado en mostrar imagen. Revisa el permiso de cámara y vuelve a intentarlo.')); }, timeoutMs);
+      check();
+    });
   }
 
   function openFaceCamera(mode) {
@@ -106,10 +145,13 @@
       const video=dialog.querySelector('#face-video'),status=dialog.querySelector('#face-status');
       const start=dialog.querySelector('#face-start'),capture=dialog.querySelector('#face-capture');
       const cancel=dialog.querySelector('#face-cancel'),consent=dialog.querySelector('#face-consent');
+      video.playsInline = true;
+      video.muted = true;
       const finish=(error,value)=>{
         if(done)return; done=true;
         activeFaceAbort = null;
         if(stream)stream.getTracks().forEach(track=>track.stop());
+        video.srcObject = null;
         try{if(dialog.open)dialog.close();}catch{}
         dialog.remove(); if(error)reject(error);else resolve(value);
       };
@@ -121,24 +163,46 @@
         start.disabled=true;status.textContent='Solicitando permiso de cámara…';
         try{
           if(!navigator.mediaDevices?.getUserMedia)throw new Error('Este navegador no permite usar la cámara. Abre ASISTIA desde Safari o Chrome actualizado mediante HTTPS.');
-          stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480}}});
-          video.srcObject=stream;await video.play();
+          const constraints=[
+            {audio:false,video:{facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480}}},
+            {audio:false,video:true}
+          ];
+          let cameraError;
+          for(const config of constraints){
+            try{stream=await navigator.mediaDevices.getUserMedia(config);break;}
+            catch(error){cameraError=error;}
+          }
+          if(!stream)throw cameraError||new Error('No fue posible abrir la cámara.');
+          video.srcObject=stream;
+          await video.play();
+          await waitForVideoFrame(video);
           status.textContent='Cargando modelos faciales. La primera carga puede tardar un poco…';
           await loadFaceModels();
           status.textContent=enrolling?'Muestra 1 de 4: mira de frente a la cámara.':'Alinea tu rostro dentro del marco y pulsa capturar.';
           start.hidden=true;capture.hidden=false;capture.disabled=false;
         }catch(error){
           if(stream){stream.getTracks().forEach(track=>track.stop());stream=null;}
-          status.textContent=error.message||'No se pudo iniciar la cámara.';start.disabled=false;
+          video.srcObject=null;
+          const name=error && error.name;
+          const hint=name==='NotAllowedError'?' Permite el acceso a la cámara en Ajustes del navegador.':name==='NotFoundError'?' No se encontró una cámara disponible.':name==='NotReadableError'?' La cámara está ocupada por otra aplicación.':'';
+          status.textContent=(error.message||'No se pudo iniciar la cámara.')+hint;
+          start.disabled=!!(consent&&!consent.checked);
         }
       });
       capture.addEventListener('click',async()=>{
         if(enrolling && (!consent || !consent.checked)){status.textContent='Debes confirmar la lectura del aviso y tu consentimiento. No se registró ninguna muestra.';capture.disabled=false;return;}
-        capture.disabled=true;status.textContent='Analizando el rostro…';
+        capture.disabled=true;status.textContent='Analizando imagen…';
         try{
-          const detections=await faceapi.detectAllFaces(video,new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:0.48})).withFaceLandmarks().withFaceDescriptors();
+          await waitForVideoFrame(video,5000);
+          const primary = new faceapi.TinyFaceDetectorOptions({inputSize:608,scoreThreshold:0.30});
+          let detections=await faceapi.detectAllFaces(video,primary).withFaceLandmarks().withFaceDescriptors();
+          if(!detections.length){
+            status.textContent='Buscando rostro con mayor sensibilidad…';
+            const fallback = new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:0.22});
+            detections=await faceapi.detectAllFaces(video,fallback).withFaceLandmarks().withFaceDescriptors();
+          }
           if(detections.length!==1){
-            status.textContent=detections.length===0?'No detecté un rostro. Acércate un poco y busca mejor iluminación.':'Debe aparecer una sola persona frente a la cámara.';
+            status.textContent=detections.length===0?'No detecté un rostro. Centra la cara, mira a la cámara, mejora la iluminación y evita contraluz.':'Hay más de un rostro en la imagen. Deja sólo a una persona frente a la cámara.';
             capture.disabled=false;return;
           }
           const descriptor=Array.from(detections[0].descriptor);
@@ -155,7 +219,7 @@
             }
             finish(null,samples);
           }else finish(null,[descriptor]);
-        }catch(error){status.textContent=error.message||'No se pudo analizar el rostro.';capture.disabled=false;}
+        }catch(error){status.textContent=(error.message||'No se pudo analizar el rostro.')+' Puedes utilizar tu PIN mientras tanto.';capture.disabled=false;}
       });
       if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
     });
