@@ -41,7 +41,7 @@ La aplicación no tiene detección certificada de vida; una fotografía o una pa
 
 ## Límites técnicos que deben entenderse
 
-1. **Reloj:** la hora se obtiene del reloj del dispositivo y se conserva la zona horaria y el desfase. No existe sello de tiempo externo ni sincronización horaria confiable.
+1. **Reloj:** la hora se obtiene del reloj del dispositivo y se conserva la zona horaria y el desfase. Se bloquean marcaciones si el reloj retrocede respecto de la última marca, pero no existe sello de tiempo externo ni sincronización horaria confiable.
 2. **Integridad:** la bitácora local es detectable ante alteraciones accidentales o cambios no coordinados; las claves y los datos viven en el mismo teléfono/navegador. No equivale a una firma electrónica avanzada, certificación externa ni garantía absoluta frente a un administrador del dispositivo o código malicioso.
 3. **Almacenamiento:** el contenido de expedientes, marcaciones, aclaraciones, auditoría, plantillas faciales y bóveda de cumplimiento se cifra en IndexedDB local con claves no exportables. Para poder consultar y secuenciar jornadas, permanecen visibles metadatos mínimos de índice (UUID interno, día, tipo y hora); por tanto no se oculta todo patrón temporal. La clave vive en el mismo origen del navegador: el cifrado protege el almacenamiento local, pero no frente a código malicioso ejecutado en el mismo origen ni frente a una sesión ya desbloqueada. Protege el teléfono con bloqueo, limita el acceso y realiza respaldos.
 4. **Dispositivo único:** no hay sincronización o conciliación multi-teléfono, ni una base central de varias sucursales. El respaldo es manual y local a archivo.
