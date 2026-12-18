@@ -583,7 +583,7 @@
       const now = Date.now();
       if (!Number.isFinite(recordDate.getTime()) || now < recordDate.getTime() || now > deadline) throw new Error('El plazo de 15 días siguientes para solicitar aclaración de este registro ha concluido.');
       const item = await originalClarification(employeeId, recordId, message);
-      await appendLedger('clarification_requested', item, 'trabajador');
+      await appendLedger('clarification_requested', item, 'trabajador:'+(item.employeeNo||employeeId));
       return item;
     };
     const originalReview = C.reviewClarification.bind(C);
@@ -636,6 +636,12 @@
         await appendLedger('employee_separated', { employeeId:args[0], separationDate:profileData.separationDate, biometricRemoved:!!(employee && employee.hasFaceRecognition), minimumRecordRetentionUntil:(()=>{const d=new Date(profileData.separationDate+'T12:00:00');d.setFullYear(d.getFullYear()+1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');})() }, 'administración');
       }
       return result;
+    };
+    const originalVerifyEmployee = C.verifyEmployee.bind(C);
+    C.verifyEmployee = async (...args) => {
+      const employee = await originalVerifyEmployee(...args);
+      if (employee) await appendLedger('employee_authenticated', { employeeId:employee.id, employeeNo:employee.employeeNo, method:'PIN', verifiedAt:new Date().toISOString() }, 'trabajador:'+employee.employeeNo+':PIN');
+      return employee;
     };
     const originalVerifyFace = C.verifyFace.bind(C);
     C.verifyFace = async (...args) => {
