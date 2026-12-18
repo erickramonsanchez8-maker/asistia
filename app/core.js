@@ -271,18 +271,21 @@
   }
 
   async function getDailyRecords(employeeId, day = localDay()) {
-    const records=(await all('records')).filter(r => r.employeeId === employeeId && r.day === day);
+    const allEvents=(await all('records')).filter(r=>r.employeeId===employeeId);
     if (window.AsistiaCompliance && typeof window.AsistiaCompliance.alternatives === 'function') {
       const alternatives=await window.AsistiaCompliance.alternatives();
-      for (const item of alternatives) if (item.employeeId===employeeId && item.originalDay===day) {
-        records.push(Object.assign({},item,{day:item.originalDay,createdAt:item.originalAt,alternative:true}));
-      }
+      for (const item of alternatives) if (item.employeeId===employeeId) allEvents.push(Object.assign({},item,{day:item.originalDay,createdAt:item.originalAt,alternative:true}));
     }
-    return records.sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+    allEvents.sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+    const today=allEvents.filter(r=>r.day===day);
+    if (today.length || !allEvents.length || allEvents[allEvents.length-1].type==='salida') return today;
+    const lastEntry=allEvents.map((r,i)=>({r,i})).filter(x=>x.r.type==='entrada').at(-1);
+    return lastEntry ? allEvents.slice(lastEntry.i) : today;
   }
   function nextActions(records) {
     if (!records.length) return ['entrada'];
-    const last = records[records.length - 1].type;
+    const last = records.slice().sort((a,b)=>new Date(a.createdAt||a.originalAt)-new Date(b.createdAt||b.originalAt)).at(-1).type;
+    if (last === 'salida') return ['entrada'];
     if (last === 'entrada' || last === 'fin_comida') return ['inicio_comida', 'salida'];
     if (last === 'inicio_comida') return ['fin_comida'];
     return [];
@@ -301,7 +304,7 @@
     };
     const storedRecord = await encodeStored('records', record);
     const alternativeRecords = window.AsistiaCompliance && typeof window.AsistiaCompliance.alternatives === 'function'
-      ? (await window.AsistiaCompliance.alternatives()).filter(item=>item.employeeId===employeeId && item.originalDay===day)
+      ? (await window.AsistiaCompliance.alternatives()).filter(item=>item.employeeId===employeeId)
       : [];
     const db = await openDB();
     try {
@@ -312,9 +315,9 @@
         tx.onerror = () => reject(validationError || tx.error);
         tx.onabort = () => reject(validationError || tx.error || new Error('No se pudo guardar el movimiento.'));
       });
-      const request = tx.objectStore('records').index('day').getAll(day);
+      const request = tx.objectStore('records').index('employeeId').getAll(employeeId);
       request.onsuccess = () => {
-        const current = request.result.filter(r => r.employeeId === employeeId)
+        const current = request.result
           .concat(alternativeRecords.map(item=>Object.assign({},item,{createdAt:item.originalAt,day:item.originalDay,alternative:true})))
           .sort((a,b) => a.createdAt.localeCompare(b.createdAt));
         if (!nextActions(current).includes(type)) {
