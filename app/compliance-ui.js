@@ -32,18 +32,18 @@
     return '"' + s.replace(/"/g,'""').replace(/\r?\n/g,' ') + '"';
   }
   function downloadCSV(bundle) {
-    const headers=['Tipo','Fecha original','Fecha de captura','Empresa','RFC','Registro patronal','Centro de trabajo','Número empleado','Nombre trabajador','CURP','Puesto','Movimiento/incidencia','Modalidad','Origen','Motivo/observaciones','Horas trabajadas (min)','Horas ordinarias (min)','Horas extra estimadas (min)'];
+    const headers=['Tipo','Fecha original','Fecha de captura','Empresa','RFC','Registro patronal','Centro de trabajo','Número empleado','Nombre trabajador','CURP','Puesto','Movimiento/incidencia','Modalidad','Método de autenticación / actor','Origen','Motivo/observaciones','Horas trabajadas (min)','Horas ordinarias (min)','Horas extra estimadas (min)'];
     const rows=[headers];
     const emp=new Map(bundle.employees.map(e=>[e.id,e]));
     const prof=new Map(bundle.profiles.map(p=>[p.employeeId,p]));
     const findHours=(employeeId,day)=>bundle.hours.find(h=>h.employeeId===employeeId&&(h.day===day||h.endDay===day))||{};
-    const add=(kind, employeeId, employeeNo, employeeName, day, at, captured, type, mode, source, detail)=>{
+    const add=(kind, employeeId, employeeNo, employeeName, day, at, captured, type, mode, authMethod, source, detail)=>{
       const p=prof.get(employeeId)||{};
       const h=findHours(employeeId,day);
-      rows.push([kind,at,captured,bundle.company.legalName,bundle.company.rfc,bundle.company.employerRegistration,bundle.company.workCenter,employeeNo,employeeName,p.curp,p.position,type,mode,source,detail,h.workedMinutes??'',h.ordinaryMinutes??'',h.overtimeMinutes??'']);
+      rows.push([kind,at,captured,bundle.company.legalName,bundle.company.rfc,bundle.company.employerRegistration,bundle.company.workCenter,employeeNo,employeeName,p.curp,p.position,type,mode,authMethod||'',source,detail,h.workedMinutes??'',h.ordinaryMinutes??'',h.overtimeMinutes??'']);
     };
     const mirrors=new Map((bundle.attendanceMirrors||[]).map(r=>[r.id,r]));
-    bundle.records.forEach(r=>{const m=mirrors.get(r.id)||{};add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.day,r.createdAt,r.createdAt,types[r.type]||r.type,m.workMode||'presencial','Electrónico','');});
+    bundle.records.forEach(r=>{const m=mirrors.get(r.id)||{};add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.day,r.createdAt,r.createdAt,types[r.type]||r.type,m.workMode||'presencial',m.authenticationMethod||'PIN no identificado','Electrónico','');});
     bundle.alternatives.forEach(r=>add('Asistencia',r.employeeId,r.employeeNo,r.employeeName,r.originalDay,r.originalAt,r.capturedAt,types[r.type]||r.type,r.workMode,'Alternativo',r.reason));
     bundle.incidents.forEach(r=>add('Incidencia',r.employeeId,r.employeeNo,r.employeeName,r.startDate,r.startDate,r.createdAt,incidentNames[r.category]||r.category,'','Incidencia',r.details+' · Hasta: '+r.endDate));
     (bundle.noticeAcknowledgements||[]).forEach(n=>add('Acuse de privacidad',n.employeeId,n.employeeNo,n.employeeName,n.deliveredAt.slice(0,10),n.deliveredAt,n.deliveredAt,'Recepción aviso · '+String(n.noticeHash||'').slice(0,12),'','Acuse individual','Versión '+n.noticeVersion));
@@ -98,7 +98,7 @@
       if(e.source==='Alternativo'||e.source==='Incidencia'){
         ctx.fillStyle='#60798b';ctx.font='10px Arial';ctx.fillText((e.source||'')+' · '+String(e.detail||'').slice(0,115),67,y+54);
       } else {
-        ctx.fillStyle='#60798b';ctx.font='10px Arial';ctx.fillText((e.workMode==='teletrabajo'?'Teletrabajo':'Presencial')+' · '+(e.source||'Electrónico')+' · '+(e.captureAt?'capturado '+fmtDateTime(e.captureAt):''),67,y+54);
+        ctx.fillStyle='#60798b';ctx.font='10px Arial';ctx.fillText((e.workMode==='teletrabajo'?'Teletrabajo':'Presencial')+' · '+(e.source||'Electrónico')+' · auth: '+(e.authenticationMethod||e.actor||'no identificada')+' · '+(e.captureAt?'capturado '+fmtDateTime(e.captureAt):''),67,y+54);
       }
     });
     const fy=1645;ctx.strokeStyle='#cbd8e0';ctx.beginPath();ctx.moveTo(58,fy);ctx.lineTo(W-58,fy);ctx.stroke();
