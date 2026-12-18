@@ -224,12 +224,16 @@
     }).join('<div class="divider"></div>');
   }
   function recordsPanel(employees, stats, verification, trainings) {
+    const applicability=stats.applicability||{label:'Pendiente de clasificar',effectiveDate:null};
+    const retention=stats.retention||{active:0,postTermination:0,reviewEligible:0};
     return '<div class="legal-export-grid">'+
       '<button class="btn primary" type="button" data-legal-export="pdf">PDF laboral</button>'+
       '<button class="btn secondary" type="button" data-legal-export="json">Exportar JSON</button>'+
       '<button class="btn secondary" type="button" data-legal-export="csv">Exportar CSV</button>'+
       '<button class="btn secondary" type="button" data-legal-action="verify">Verificar integridad</button></div>'+
       '<div class="legal-stats"><span><b>'+stats.ledgerCount+'</b> eventos firmados</span><span><b>'+stats.alternativeCount+'</b> alternativos</span><span><b>'+stats.incidentCount+'</b> incidencias</span></div>'+
+      '<div class="notice subtle"><b>Calendario STPS:</b> '+esc(applicability.label)+(applicability.effectiveDate?' · fecha de implementación: '+fmt(applicability.effectiveDate):'')+'. La excepción de microcentros no elimina otras obligaciones laborales.</div>'+
+      '<div class="notice subtle"><b>Conservación mínima:</b> durante toda la relación laboral y al menos un año después de su terminación. Expedientes activos: '+retention.active+' · dentro del periodo posterior: '+retention.postTermination+' · revisión de conservación: '+retention.reviewEligible+'. ASISTIA no elimina automáticamente registros históricos.</div>'+
       '<div class="notice '+(verification.valid?'':'warning')+'"><b>Cadena de integridad:</b> '+(verification.valid?'verificada · '+verification.count+' eventos':'requiere revisión · '+(verification.brokenAt||'sin detalle'))+'. Las firmas son locales y no equivalen a un sello de tiempo certificado externo.</div>'+
       '<div class="divider"></div><h3>Registro alternativo por contingencia</h3>'+
       '<p class="field-hint">Utilízalo cuando una persona no pudo registrar en el sistema. Conserva la hora original y la hora de captura posterior como datos distintos. Requiere autorización administrativa.</p>'+
