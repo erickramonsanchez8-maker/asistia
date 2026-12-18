@@ -2,7 +2,15 @@
 (() => {
   const C = window.AsistiaCore;
   const root = document.getElementById('app');
-  let session = null;
+  let session = null; clearEmployeeAuthContext();
+  function clearEmployeeAuthContext() {
+    window.__asistiaAuthContext = null;
+    window.__asistiaLoggedEmployeeId = null;
+  }
+  function setEmployeeAuthContext(employee, method) {
+    window.__asistiaAuthContext = { employeeId:employee.id, employeeNo:employee.employeeNo, method, authenticatedAt:new Date().toISOString() };
+    window.__asistiaLoggedEmployeeId = employee.id;
+  }
   let activeTab = 'inicio';
   let toastTimer = null;
   let idleTimer = null;
@@ -13,7 +21,7 @@
     if (!session) return;
     const delay = ms || (session.role === 'employee' ? 60000 : 120000);
     idleTimer = setTimeout(() => {
-      session = null; activeTab = 'inicio'; clearInterval(window.__asistiaClock);
+      session = null; clearEmployeeAuthContext(); activeTab = 'inicio'; clearInterval(window.__asistiaClock);
       render().then(() => notify('Sesión cerrada automáticamente por inactividad.', 'warning'));
     }, delay);
   }
@@ -90,7 +98,7 @@
       dialog.className = 'app-dialog face-dialog';
       dialog.innerHTML = '<div class="face-dialog-head"><div class="eyebrow">ASISTIA · RECONOCIMIENTO FACIAL</div><h2>' + (enrolling ? 'Registrar rostro' : 'Verificar identidad') + '</h2><p>' + (enrolling ? 'Toma cuatro muestras con pequeños cambios de orientación.' : 'Coloca tu rostro frente a la cámara y captura una muestra.') + '</p></div>' +
         '<div class="face-video-wrap"><video id="face-video" autoplay muted playsinline></video><div class="face-frame"></div></div>' +
-        (enrolling ? '<label class="face-consent"><input id="face-consent" type="checkbox"><span>Confirmo que el trabajador fue informado y acepta registrar su plantilla facial para el control de asistencia en este teléfono.</span></label>' : '') +
+        (enrolling ? '<div class="notice subtle"><b>Finalidad:</b> comparar tu rostro con tu plantilla para identificarte al marcar asistencia. Se cifra la plantilla matemática en este dispositivo. No se guardan fotos ni vídeo. El acceso con PIN sigue disponible y no depende de utilizar reconocimiento facial.</div><label class="face-consent"><input id="face-consent" type="checkbox"><span>He recibido y leído el aviso de privacidad integral; consiento expresamente el tratamiento de mi plantilla biométrica para la finalidad indicada. Sé que puedo usar PIN y retirar el consentimiento.</span></label>' : '') +
         '<p id="face-status" class="face-status">Primero activa la cámara. El vídeo se procesa localmente y no se guarda.</p>' +
         '<div class="dialog-actions face-actions"><button id="face-cancel" class="btn secondary" type="button">Cancelar</button><button id="face-start" class="btn primary" type="button" ' + (enrolling ? 'disabled' : '') + '>Activar cámara</button><button id="face-capture" class="btn biometric" type="button" disabled hidden>' + (enrolling ? 'Capturar muestra 1 de 4' : 'Capturar rostro') + '</button></div>';
       document.body.appendChild(dialog);
@@ -125,6 +133,7 @@
         }
       });
       capture.addEventListener('click',async()=>{
+        if(enrolling && (!consent || !consent.checked)){status.textContent='Debes confirmar la lectura del aviso y tu consentimiento. No se registró ninguna muestra.';capture.disabled=false;return;}
         capture.disabled=true;status.textContent='Analizando el rostro…';
         try{
           const detections=await faceapi.detectAllFaces(video,new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:0.48})).withFaceLandmarks().withFaceDescriptors();
@@ -186,7 +195,7 @@
     const pin = await ask('Acceso administrativo', 'Introduce el PIN de 6 dígitos del administrador.', 'password', 'PIN de administrador');
     if (pin === null) return;
     if (!(await C.loginAdmin(pin))) return notify('PIN administrativo incorrecto.', 'error');
-    session = { role:'admin' }; activeTab = 'inicio'; await render(); scheduleAutoLock();
+    clearEmployeeAuthContext(); session = { role:'admin' }; activeTab = 'inicio'; await render(); scheduleAutoLock();
   }
 
   async function renderEmployee() {
@@ -258,7 +267,8 @@
   function clarificationRow(c, admin=false) {
     return '<div class="clarification-card"><div class="clarification-head"><b>' + (admin ? esc(c.employeeNo) : 'Aclaración') + '</b><span class="state-pill ' + (c.status === 'pendiente' ? 'pending' : 'ok') + '">' + (c.status === 'pendiente' ? 'PENDIENTE' : 'REVISADA') + '</span></div><p>' + esc(c.message) + '</p><small>' + fmtDateTime(c.createdAt) + '</small>' +
       (c.review ? '<div class="review-note"><b>Revisión:</b> ' + esc(c.review.note || 'Revisada por administración') + '<small>' + fmtDateTime(c.review.at) + '</small></div>' : '') +
-      (admin && c.status === 'pendiente' ? '<button type="button" class="btn small secondary" data-review="' + esc(c.id) + '">Marcar como revisada</button>' : '') + '</div>';
+      (c.correction ? '<div class="review-note"><b>Resolución inalterable:</b> ' + esc(c.correction.decision === 'aceptada' ? 'Aceptada' : 'No procede') + '<p>' + esc(c.correction.details) + '</p><small>' + fmtDateTime(c.correction.createdAt) + '</small></div>' : '') +
+      '</div>';
   }
   async function ask(title, description, type='text', placeholder='') {
     return new Promise(resolve => {
@@ -426,7 +436,7 @@
     const action = ev.target.closest('[data-action]');
     if (action) {
       try {
-        if (action.dataset.action === 'logout') { session = null; activeTab = 'inicio'; clearTimeout(idleTimer); clearInterval(window.__asistiaClock); return render(); }
+        if (action.dataset.action === 'logout') { session = null; clearEmployeeAuthContext(); activeTab = 'inicio'; clearTimeout(idleTimer); clearInterval(window.__asistiaClock); return render(); }
         if (action.dataset.action === 'admin-login') return adminLoginDialog();
         if (action.dataset.action === 'register-face') {
           const pin = await ask('Registrar mi rostro', 'Introduce tu PIN personal. Después acepta el aviso y toma cuatro muestras de tu rostro.', 'password', 'PIN personal');
@@ -501,20 +511,20 @@
         if (pin !== form.querySelector('#admin-pin-2').value) throw new Error('Los PIN no coinciden.');
         await C.setup(form.querySelector('#company').value, pin);
         notify('Espacio de trabajo creado. Ahora registra a tu equipo.', 'success');
-        session = { role:'admin' }; activeTab = 'empleados'; await render(); scheduleAutoLock(); return;
+        clearEmployeeAuthContext(); session = { role:'admin' }; activeTab = 'empleados'; await render(); scheduleAutoLock(); return;
       }
       if (form.id === 'employee-login') {
         const no = form.querySelector('#employee-no').value;
         const pin = form.querySelector('#employee-pin').value;
         const employee = await C.verifyEmployee(no, pin);
         if (!employee) throw new Error('Número de empleado o PIN incorrecto.');
-        session = { role:'employee', employee }; activeTab = 'inicio'; await render(); scheduleAutoLock(); return;
+        session = { role:'employee', employee }; setEmployeeAuthContext(employee, 'PIN'); activeTab = 'inicio'; await render(); scheduleAutoLock(); return;
       }
       if (form.id === 'face-login') {
         const employeeNo = form.querySelector('#face-employee-no').value;
         const samples = await openFaceCamera('verify');
         const employee = await C.verifyFace(employeeNo, samples[0]);
-        session = { role:'employee', employee }; activeTab = 'inicio'; await render(); scheduleAutoLock(); return;
+        session = { role:'employee', employee }; setEmployeeAuthContext(employee, 'facial'); activeTab = 'inicio'; await render(); scheduleAutoLock(); return;
       }
       if (form.id === 'employee-form') {
         await C.addEmployee(form.querySelector('#new-employee-no').value, form.querySelector('#new-employee-name').value, form.querySelector('#new-employee-pin').value);
@@ -528,7 +538,7 @@
         const a = form.querySelector('#new-pin').value, b = form.querySelector('#new-pin-2').value;
         if (a !== b) throw new Error('Los PIN nuevos no coinciden.');
         await C.changeEmployeePin(session.employee.id, form.querySelector('#old-pin').value, a);
-        notify('PIN actualizado. Vuelve a iniciar sesión.', 'success'); session = null; clearTimeout(idleTimer); return render();
+        notify('PIN actualizado. Vuelve a iniciar sesión.', 'success'); session = null; clearEmployeeAuthContext(); clearTimeout(idleTimer); return render();
       }
       if (form.id === 'backup-form') {
         const backup = await C.backup(form.querySelector('#backup-pass').value);
@@ -540,7 +550,7 @@
         if (!file) throw new Error('Selecciona un archivo de respaldo.');
         if (!confirm('Esto reemplazará todos los datos de ASISTIA en este teléfono. ¿Deseas continuar?')) return;
         await C.restoreBackup(await file.text(), form.querySelector('#restore-pass').value, form.querySelector('#restore-admin-pin').value);
-        notify('Respaldo restaurado. La sesión se cerrará.', 'success'); session = null; clearTimeout(idleTimer); activeTab = 'inicio'; return render();
+        notify('Respaldo restaurado. La sesión se cerrará.', 'success'); session = null; clearEmployeeAuthContext(); clearTimeout(idleTimer); activeTab = 'inicio'; return render();
       }
       if (form.id === 'change-admin-pin') {
         const a = form.querySelector('#admin-new-pin').value, b = form.querySelector('#admin-new-pin-2').value;
@@ -559,14 +569,14 @@
       clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
         if (session && document.hidden) {
-          session = null; activeTab = 'inicio';
+          session = null; clearEmployeeAuthContext(); activeTab = 'inicio';
           clearInterval(window.__asistiaClock);
           render();
         }
       }, 15000);
     } else if (!document.hidden) {
       if (hiddenAt && Date.now() - hiddenAt >= 15000 && session) {
-        session = null; activeTab = 'inicio'; render().then(() => notify('Sesión cerrada al salir de ASISTIA.', 'warning'));
+        session = null; clearEmployeeAuthContext(); activeTab = 'inicio'; render().then(() => notify('Sesión cerrada al salir de ASISTIA.', 'warning'));
       } else scheduleAutoLock();
       hiddenAt = 0;
     }

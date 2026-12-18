@@ -1,0 +1,34 @@
+name: ASISTIA validation
+on:
+  push:
+    branches: [compliance-2027-legal]
+  pull_request:
+    branches: [main]
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install IndexedDB test runtime
+        run: npm install --no-save --package-lock=false --omit=dev fake-indexeddb@6.2.4
+      - name: Run core integration tests
+        run: node --test tests/asistia-core.test.cjs
+      - name: Check JavaScript syntax
+        run: |
+          for file in app/core.js app/compliance-core.js app/app.js app/compliance-ui.js app/sw.js app/register-sw.js; do
+            node --check "$file"
+          done
+      - name: Validate web app manifest
+        run: node -e "JSON.parse(require('node:fs').readFileSync('app/manifest.webmanifest', 'utf8'))"
+      - name: Check loaded scripts
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const html = fs.readFileSync('app/index.html', 'utf8');
+          for (const script of ['core.js', 'compliance-core.js', 'app.js', 'compliance-ui.js', 'register-sw.js']) {
+            if (!html.includes(script)) throw new Error('Script no vinculado: ' + script);
+          }
+          NODE

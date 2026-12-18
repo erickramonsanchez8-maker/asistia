@@ -39,42 +39,98 @@
     });
   }
 
+  const ENCRYPTED_STORES = new Set(['employees','records','clarifications','audit']);
+  let coreDataKeyPromise = null;
+  async function coreDataKey() {
+    if (coreDataKeyPromise) return coreDataKeyPromise;
+    coreDataKeyPromise = (async () => {
+      const saved = await get('meta','core-data-key');
+      if (saved && saved.value) return saved.value;
+      const value = await crypto.subtle.generateKey({ name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
+      await put('meta',{ key:'core-data-key', value });
+      return value;
+    })().catch(error => { coreDataKeyPromise = null; throw error; });
+    return coreDataKeyPromise;
+  }
+  function indexedFields(store, value) {
+    const fields = { id:value.id };
+    // Keep only the minimum index metadata required for daily sequencing and store indexes.
+    if (store === 'records') {
+      fields.employeeId=value.employeeId;
+      fields.day=value.day;
+      fields.type=value.type;
+      fields.createdAt=value.createdAt;
+    } else if (store === 'clarifications') {
+      fields.employeeId=value.employeeId;
+    }
+    return fields;
+  }
+  async function encodeStored(store, value) {
+    if (!ENCRYPTED_STORES.has(store)) return value;
+    const key=await coreDataKey();
+    const iv=randomBytes(12);
+    const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,encoder.encode(JSON.stringify(value)));
+    return Object.assign(indexedFields(store,value),{
+      __asistiaEncrypted:true,
+      encryptionVersion:1,
+      iv:toB64(iv),
+      ciphertext:toB64(new Uint8Array(data))
+    });
+  }
+  async function decodeStored(store, value) {
+    if (!ENCRYPTED_STORES.has(store) || !value || value.__asistiaEncrypted!==true) return value;
+    const key=await coreDataKey();
+    let plain;
+    try {
+      plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:fromB64(value.iv)},key,fromB64(value.ciphertext));
+      return JSON.parse(decoder.decode(plain));
+    } catch (_) {
+      throw new Error('No se pudo descifrar la base local de ASISTIA. No borres los datos del sitio; restaura un respaldo válido.');
+    }
+  }
+  async function writeRaw(store, method, value) {
+    const db=await openDB();
+    try {
+      const tx=db.transaction(store,'readwrite');
+      const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});
+      const req=requestResult(tx.objectStore(store)[method](value));
+      const [result]=await Promise.all([req,done]);
+      return result;
+    } finally { db.close(); }
+  }
   async function get(store, key) {
     const db = await openDB();
+    let stored;
     try {
       const tx = db.transaction(store, 'readonly');
-      return await requestResult(tx.objectStore(store).get(key));
+      stored = await requestResult(tx.objectStore(store).get(key));
     } finally { db.close(); }
+    const value=await decodeStored(store,stored);
+    // One-time migration of legacy plaintext entries to encrypted envelopes.
+    if (stored && ENCRYPTED_STORES.has(store) && stored.__asistiaEncrypted!==true) await put(store,value);
+    return value;
   }
-
   async function all(store) {
     const db = await openDB();
+    let stored;
     try {
       const tx = db.transaction(store, 'readonly');
-      return await requestResult(tx.objectStore(store).getAll());
+      stored = await requestResult(tx.objectStore(store).getAll());
     } finally { db.close(); }
+    const values=await Promise.all(stored.map(item=>decodeStored(store,item)));
+    if (ENCRYPTED_STORES.has(store)) {
+      const legacy=stored.filter(item=>item && item.__asistiaEncrypted!==true);
+      for (const item of legacy) await put(store,item);
+    }
+    return values;
   }
-
   async function put(store, value) {
-    const db = await openDB();
-    try {
-      const tx = db.transaction(store, 'readwrite');
-      const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
-      const request = requestResult(tx.objectStore(store).put(value));
-      const [result] = await Promise.all([request, done]);
-      return result;
-    } finally { db.close(); }
+    const stored=await encodeStored(store,value);
+    return writeRaw(store,'put',stored);
   }
-
   async function add(store, value) {
-    const db = await openDB();
-    try {
-      const tx = db.transaction(store, 'readwrite');
-      const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
-      const request = requestResult(tx.objectStore(store).add(value));
-      const [result] = await Promise.all([request, done]);
-      return result;
-    } finally { db.close(); }
+    const stored=await encodeStored(store,value);
+    return writeRaw(store,'add',stored);
   }
 
   async function remove(store, key) {
@@ -145,8 +201,18 @@
     await logAudit('system_setup', 'Configuración inicial creada');
   }
   async function loginAdmin(pin) {
-    const cfg = await settings();
-    return !!(cfg && await verifyPasswordRecord(pin, cfg.admin));
+    const key='admin-login-attempts';
+    const state=await get('meta',key)||{attempts:0,lockUntil:0};
+    const now=Date.now();
+    if(state.lockUntil>now)throw new Error('Acceso administrativo temporalmente bloqueado por intentos fallidos. Espera cinco minutos.');
+    const cfg=await settings();
+    const valid=!!(cfg&&await verifyPasswordRecord(pin,cfg.admin));
+    if(valid){await put('meta',{key,attempts:0,lockUntil:0,updatedAt:new Date().toISOString()});return true;}
+    const attempts=(Number(state.attempts)||0)+1;
+    const locked=attempts>=5;
+    await put('meta',{key,attempts:locked?0:attempts,lockUntil:locked?now+5*60*1000:0,updatedAt:new Date().toISOString()});
+    if(locked)throw new Error('Acceso administrativo bloqueado durante cinco minutos por cinco intentos fallidos.');
+    return false;
   }
   async function changeAdminPin(currentPin, newPin) {
     const cfg = await settings();
@@ -171,7 +237,7 @@
   function publicEmployee(employee) {
     if (!employee) return null;
     const { pin, biometric, faceTemplate, ...safe } = employee;
-    return { ...safe, hasFaceRecognition: !!(faceTemplate && Array.isArray(faceTemplate.descriptors) && faceTemplate.descriptors.length >= 3) };
+    return { ...safe, hasFaceRecognition: !!(faceTemplate && (faceTemplate.encrypted === true || (Array.isArray(faceTemplate.descriptors) && faceTemplate.descriptors.length >= 3))) };
   }
   async function employees() {
     return (await all('employees')).sort((a, b) => a.name.localeCompare(b.name, 'es')).map(publicEmployee);
@@ -182,9 +248,19 @@
     return list.find(e => e.employeeNo === no && e.active) || null;
   }
   async function verifyEmployee(employeeNo, pin) {
-    const employee = await employeeByNo(employeeNo);
-    if (!employee || !(await verifyPasswordRecord(pin, employee.pin))) return null;
-    return publicEmployee(employee);
+    const no=String(employeeNo||'').trim().toUpperCase();
+    const key='employee-login-attempts:'+no;
+    const state=await get('meta',key)||{attempts:0,lockUntil:0};
+    const now=Date.now();
+    if(state.lockUntil>now)throw new Error('Acceso temporalmente bloqueado por intentos fallidos. Espera cinco minutos.');
+    const employee=await employeeByNo(no);
+    const valid=!!(employee&&await verifyPasswordRecord(pin,employee.pin));
+    if(valid){await put('meta',{key,attempts:0,lockUntil:0,updatedAt:new Date().toISOString()});return publicEmployee(employee);}
+    const attempts=(Number(state.attempts)||0)+1;
+    const locked=attempts>=5;
+    await put('meta',{key,attempts:locked?0:attempts,lockUntil:locked?now+5*60*1000:0,updatedAt:new Date().toISOString()});
+    if(locked)throw new Error('Acceso de este número de empleado bloqueado durante cinco minutos por cinco intentos fallidos.');
+    return null;
   }
   async function setEmployeePin(employeeId, pin, adminPin) {
     if (!(await loginAdmin(adminPin))) throw new Error('PIN de administrador incorrecto.');
@@ -219,7 +295,8 @@
   }
   function nextActions(records) {
     if (!records.length) return ['entrada'];
-    const last = records[records.length - 1].type;
+    const last = records.slice().sort((a,b)=>new Date(a.createdAt||a.originalAt)-new Date(b.createdAt||b.originalAt)).at(-1).type;
+    if (last === 'salida') return ['entrada'];
     if (last === 'entrada' || last === 'fin_comida') return ['inicio_comida', 'salida'];
     if (last === 'inicio_comida') return ['fin_comida'];
     return [];
@@ -227,12 +304,19 @@
   async function recordAttendance(employeeId, type) {
     const employee = await get('employees', employeeId);
     if (!employee || !employee.active) throw new Error('Empleado inactivo o no encontrado.');
-    const day = localDay();
+    const instant = new Date();
+    const day = localDay(instant);
     const record = {
       id: uuid(), employeeId, employeeNo: employee.employeeNo, employeeName: employee.name,
-      type, day, createdAt: new Date().toISOString(),
+      type, day, createdAt: instant.toISOString(),
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'local',
+      utcOffsetMinutes: instant.getTimezoneOffset(), clockSource: 'reloj del dispositivo',
       device: 'ASISTIA Móvil', immutable: true
     };
+    const storedRecord = await encodeStored('records', record);
+    const alternativeRecords = window.AsistiaCompliance && typeof window.AsistiaCompliance.alternatives === 'function'
+      ? (await window.AsistiaCompliance.alternatives()).filter(item=>item.employeeId===employeeId)
+      : [];
     const db = await openDB();
     try {
       const tx = db.transaction('records', 'readwrite');
@@ -242,15 +326,23 @@
         tx.onerror = () => reject(validationError || tx.error);
         tx.onabort = () => reject(validationError || tx.error || new Error('No se pudo guardar el movimiento.'));
       });
-      const request = tx.objectStore('records').index('day').getAll(day);
+      const request = tx.objectStore('records').index('employeeId').getAll(employeeId);
       request.onsuccess = () => {
-        const current = request.result.filter(r => r.employeeId === employeeId).sort((a,b) => a.createdAt.localeCompare(b.createdAt));
+        const current = request.result
+          .concat(alternativeRecords.map(item=>Object.assign({},item,{createdAt:item.originalAt,day:item.originalDay,alternative:true})))
+          .sort((a,b) => a.createdAt.localeCompare(b.createdAt));
+        const latest=current[current.length-1];
+        if(latest && Date.parse(record.createdAt)<=Date.parse(latest.createdAt)){
+          validationError=new Error('La hora del dispositivo no avanza respecto de la última marcación. Corrige el reloj antes de registrar o documenta la incidencia por el procedimiento alternativo.');
+          tx.abort();
+          return;
+        }
         if (!nextActions(current).includes(type)) {
           validationError = new Error('Ese movimiento no corresponde al estado actual de la jornada.');
           tx.abort();
           return;
         }
-        tx.objectStore('records').add(record);
+        tx.objectStore('records').add(storedRecord);
       };
       request.onerror = () => { validationError = request.error; tx.abort(); };
       await done;
@@ -265,9 +357,18 @@
     return (await all('records')).filter(r => r.employeeId === employeeId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   async function addClarification(employeeId, recordId, message) {
-    const record = await get('records', recordId);
+    let record = await get('records', recordId);
+    if (!record && window.AsistiaCompliance) {
+      const alternatives = await window.AsistiaCompliance.alternatives();
+      const alt = alternatives.find(x => x.id === recordId);
+      if (alt) record = Object.assign({}, alt, { createdAt:alt.originalAt, day:alt.originalDay });
+    }
     const employee = await get('employees', employeeId);
     if (!record || !employee || record.employeeId !== employeeId) throw new Error('No se encontró el registro seleccionado.');
+    const recordDate = new Date(record.createdAt);
+    const deadline = new Date(recordDate.getFullYear(),recordDate.getMonth(),recordDate.getDate()+15,23,59,59,999).getTime();
+    const now = Date.now();
+    if (!Number.isFinite(recordDate.getTime()) || now < recordDate.getTime() || now > deadline) throw new Error('El plazo de 15 días siguientes para solicitar aclaración de este registro ha concluido.');
     const clean = String(message || '').trim().slice(0, 700);
     if (clean.length < 8) throw new Error('Describe la aclaración con al menos 8 caracteres.');
     const item = { id: uuid(), employeeId, employeeNo: employee.employeeNo, recordId, message: clean, createdAt: new Date().toISOString(), status: 'pendiente', review: null };
@@ -302,7 +403,29 @@
     return Math.sqrt(sum);
   }
 
-  async function registerFace(employeeId, descriptors, employeePin) {
+  async function biometricEncryptionKey() {
+    const saved = await get('meta', 'biometric-encryption-key');
+    if (saved && saved.value) return saved.value;
+    const key = await crypto.subtle.generateKey({ name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
+    await put('meta', { key:'biometric-encryption-key', value:key });
+    return key;
+  }
+  async function encryptFaceTemplate(template) {
+    const key = await biometricEncryptionKey();
+    const iv = randomBytes(12);
+    const plaintext = encoder.encode(JSON.stringify(template));
+    const ciphertext = await crypto.subtle.encrypt({ name:'AES-GCM', iv }, key, plaintext);
+    return { version:2, encrypted:true, algorithm:'AES-GCM-256', iv:toB64(iv), data:toB64(new Uint8Array(ciphertext)), enrolledAt:template.enrolledAt, consentAt:template.consentAt, consentNoticeVersion:template.consentNoticeVersion, purpose:template.purpose, model:template.model };
+  }
+  async function decryptFaceTemplate(stored) {
+    if (!stored) return null;
+    if (!stored.encrypted) return stored; // Legacy template: retained only for migration compatibility.
+    const key = await biometricEncryptionKey();
+    const plain = await crypto.subtle.decrypt({ name:'AES-GCM', iv:fromB64(stored.iv) }, key, fromB64(stored.data));
+    return JSON.parse(decoder.decode(plain));
+  }
+
+  async function registerFace(employeeId, descriptors, employeePin, noticeInfo = null) {
     const employee = await get('employees', employeeId);
     if (!employee || !employee.active) throw new Error('Empleado no disponible.');
     if (!employeePin || !(await verifyPasswordRecord(employeePin, employee.pin))) {
@@ -321,7 +444,7 @@
       }
     }
     const now = new Date().toISOString();
-    employee.faceTemplate = { version: 1, descriptors: clean, threshold: 0.52, enrolledAt: now, consentAt: now, model: 'face-api.js-0.22.2' };
+    employee.faceTemplate = await encryptFaceTemplate({ version:1, descriptors:clean, threshold:0.52, enrolledAt:now, consentAt:now, consentNoticeVersion:String(noticeInfo && noticeInfo.version || 'ASISTIA-AVISO-BIOMETRICO-2026-12-17'), consentNoticeHash:String(noticeInfo && noticeInfo.hash || ''), purpose:'Autenticación 1:1 para registro de jornada laboral', model:'face-api.js-0.22.2' });
     employee.biometric = null;
     await put('employees', employee);
     await logAudit('face_registered', 'Plantilla facial local registrada para ' + employee.employeeNo);
@@ -330,14 +453,15 @@
 
   async function verifyFace(employeeNo, descriptor) {
     const employee = await employeeByNo(employeeNo);
-    if (!employee || !employee.faceTemplate || employee.faceTemplate.version !== 1) {
+    if (!employee || !employee.faceTemplate || !(employee.faceTemplate.encrypted === true || employee.faceTemplate.version === 1)) {
       throw new Error('Este empleado no tiene un rostro registrado. Entra con tu PIN o solicita el alta facial.');
     }
     const probe = Array.from(descriptor || [], Number);
     if (probe.length !== 128 || probe.some(n => !Number.isFinite(n))) throw new Error('No se pudo leer el rostro. Intenta de nuevo.');
-    const refs = employee.faceTemplate.descriptors || [];
+    const template = await decryptFaceTemplate(employee.faceTemplate);
+    const refs = template && template.descriptors || [];
     const best = refs.reduce((min, ref) => Math.min(min, faceDistance(probe, ref)), Infinity);
-    const threshold = Number(employee.faceTemplate.threshold) || 0.52;
+    const threshold = Number(template && template.threshold) || 0.52;
     if (best > threshold) {
       await logAudit('face_login_rejected', 'Intento facial no coincidente para ' + employee.employeeNo);
       throw new Error('El rostro no coincide con el empleado. Ajusta la luz o utiliza tu PIN personal.');
@@ -365,7 +489,14 @@
 
   async function backup(password) {
     if (String(password || '').length < 10) throw new Error('La contraseña del respaldo debe tener al menos 10 caracteres.');
-    const payload = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), meta: await all('meta'), employees: await all('employees'), records: await all('records'), clarifications: await all('clarifications'), audit: await all('audit') });
+    const [meta, storedEmployees, records, clarifications, audit] = await Promise.all([all('meta'), all('employees'), all('records'), all('clarifications'), all('audit')]);
+    const safeMeta = meta.filter(x => !['biometric-encryption-key','core-data-key'].includes(x.key));
+    const employees = await Promise.all(storedEmployees.map(async employee => {
+      const copy = Object.assign({}, employee);
+      if (copy.faceTemplate && copy.faceTemplate.encrypted) copy.faceTemplate = await decryptFaceTemplate(copy.faceTemplate);
+      return copy;
+    }));
+    const payload = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), meta:safeMeta, employees, records, clarifications, audit });
     const salt = randomBytes(16), iv = randomBytes(12);
     const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveKey']);
     const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
@@ -383,6 +514,26 @@
     try { data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(file.iv) }, key, fromB64(file.data)); } catch { throw new Error('Contraseña incorrecta o respaldo dañado.'); }
     const p = JSON.parse(decoder.decode(data));
     if (p.version !== 1 || !Array.isArray(p.meta) || !Array.isArray(p.employees) || !Array.isArray(p.records) || !Array.isArray(p.clarifications) || !Array.isArray(p.audit) || !p.meta.some(x => x.key === 'settings')) throw new Error('El respaldo no contiene una estructura ASISTIA válida.');
+    // Preserve or create device-local, non-exportable keys. Backups contain plaintext only inside the password-encrypted payload.
+    await biometricEncryptionKey();
+    await coreDataKey();
+    const localBiometricKey = await get('meta', 'biometric-encryption-key');
+    const localCoreKey = await get('meta', 'core-data-key');
+    p.meta = p.meta.filter(x => !['biometric-encryption-key','core-data-key'].includes(x.key));
+    if (localBiometricKey) p.meta.push(localBiometricKey);
+    if (localCoreKey) p.meta.push(localCoreKey);
+    p.employees = await Promise.all(p.employees.map(async employee => {
+      const copy = Object.assign({}, employee);
+      if (copy.faceTemplate && !copy.faceTemplate.encrypted) copy.faceTemplate = await encryptFaceTemplate(copy.faceTemplate);
+      return copy;
+    }));
+    const stored = {
+      meta:p.meta,
+      employees:await Promise.all(p.employees.map(item=>encodeStored('employees',item))),
+      records:await Promise.all(p.records.map(item=>encodeStored('records',item))),
+      clarifications:await Promise.all(p.clarifications.map(item=>encodeStored('clarifications',item))),
+      audit:await Promise.all(p.audit.map(item=>encodeStored('audit',item)))
+    };
     const db = await openDB();
     try {
       const tx = db.transaction(['meta', 'employees', 'records', 'clarifications', 'audit'], 'readwrite');
@@ -390,7 +541,7 @@
       for (const name of ['meta', 'employees', 'records', 'clarifications', 'audit']) {
         const store = tx.objectStore(name);
         store.clear();
-        for (const item of p[name]) store.put(item);
+        for (const item of stored[name]) store.put(item);
       }
       await done;
     } finally { db.close(); }
