@@ -265,8 +265,12 @@
     const C = window.AsistiaCore;
     const day = originalAt.getFullYear()+'-'+String(originalAt.getMonth()+1).padStart(2,'0')+'-'+String(originalAt.getDate()).padStart(2,'0');
     const dayRecords = await C.getDailyRecords(employee.id, day);
+    const alreadyRegistered = dayRecords.some(e=>new Date(e.createdAt || e.originalAt).getTime()===originalAt.getTime());
+    if (alreadyRegistered) throw new Error('Ya existe un movimiento en esa fecha y hora. Utiliza una aclaración para documentar el caso.');
     if (dayRecords.some(e=>new Date(e.createdAt || e.originalAt).getTime()>originalAt.getTime())) throw new Error('No se puede insertar el registro alternativo antes de movimientos ya registrados. Utiliza una aclaración para documentar el caso.');
     if (!C.nextActions(dayRecords).includes(type)) throw new Error('El movimiento alternativo no corresponde a la secuencia actual de la jornada.');
+    const originalDayRecords = (await alternatives()).filter(e=>e.employeeId===employee.id && e.originalDay===day);
+    if (originalDayRecords.some(e=>new Date(e.originalAt).getTime()===originalAt.getTime())) throw new Error('Ya existe un movimiento alternativo en esa fecha y hora.');
     const reason = String(data.reason || '').trim();
     if (reason.length < 10) throw new Error('Explica la causa del registro alternativo (mínimo 10 caracteres).');
     const item = {
@@ -472,15 +476,6 @@
       const [regular, alt] = await Promise.all([originalEmployeeRecords(employeeId), list('alternative')]);
       return regular.concat(alt.filter(x=>x.employeeId===employeeId).map(mergeAlternative)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
     };
-    async function insertAfterAlternative(employeeId,type) {
-      const employee=(await C.employees()).find(x=>x.id===employeeId);
-      if(!employee||!employee.active) throw new Error('Empleado inactivo o no encontrado.');
-      const instant=new Date();
-      const p=n=>String(n).padStart(2,'0');
-      const record={id:crypto.randomUUID(),employeeId,employeeNo:employee.employeeNo,employeeName:employee.name,type,day:instant.getFullYear()+'-'+p(instant.getMonth()+1)+'-'+p(instant.getDate()),createdAt:instant.toISOString(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'local',utcOffsetMinutes:instant.getTimezoneOffset(),clockSource:'reloj del dispositivo',device:'ASISTIA Móvil',immutable:true};
-      await C.insertContingencyRecord(record);
-      return record;
-    }
     const originalAttendance = C.recordAttendance.bind(C);
     C.recordAttendance = async (employeeId, type) => {
       const today = (new Date()).getFullYear()+'-'+String((new Date()).getMonth()+1).padStart(2,'0')+'-'+String((new Date()).getDate()).padStart(2,'0');
@@ -492,12 +487,7 @@
       if(!employer.legalName || (!employer.rfc && !employer.employerRegistration) || !employer.address || !employer.privacyContact || !employer.privacyEmail || !employer.privacyPhone) throw new Error('Antes de marcar, administración debe completar los datos patronales y contacto de privacidad en Ajustes.');
       if(!employee || !legalProfile.curp || !validCurp(legalProfile.curp) || !legalProfile.position) throw new Error('Antes de marcar, administración debe completar CURP y puesto del trabajador en Personal.');
       if(!(await hasNoticeAcknowledged(employeeId))) throw new Error('Antes de marcar, confirma que recibiste el aviso de privacidad en Mi jornada.');
-      let record;
-      try { record = await originalAttendance(employeeId, type); }
-      catch (error) {
-        if (!String(error.message||'').includes('no corresponde al estado actual')) throw error;
-        record = await insertAfterAlternative(employeeId, type);
-      }
+      const record = await originalAttendance(employeeId, type);
       const mode = await workMode(employeeId);
       const auth = window.__asistiaAuthContext && window.__asistiaAuthContext.employeeId === employeeId ? window.__asistiaAuthContext : null;
       const authenticationMethod = auth ? auth.method : 'sesion-local-no-identificada';
