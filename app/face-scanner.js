@@ -466,7 +466,7 @@
       var start = Date.now();
       (function poll() {
         if (!S || S.video !== video) { reject(new Error('cancelled')); return; }
-        if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0 && video.currentTime > 0) { resolve(); return; }
+        if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) { resolve(); return; }
         if (Date.now() - start > timeoutMs) { reject(new Error('timeout')); return; }
         setTimeout(poll, 60);
       })();
